@@ -28,6 +28,7 @@
 | `web/coach.png` | аватар тренера-кота; замени на своего, если нужен другой | считать placeholder’ом |
 | `web/sounds/*.wav` | синтезированы `web/sounds/make_sounds.py` на стандартной библиотеке | GPL-3.0-or-later |
 | `coach/data/openings.json`, `coach/openings.py` | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) | CC0-1.0 |
+| Puzzle Database, импортируемая через `scripts/fetch_puzzles.py` в `data/puzzles.db` | [Lichess Database](https://database.lichess.org/) | CC0-1.0; исходные CSV/zstd-файлы не включаются в Git |
 
 ## Чего в репозитории нет (и почему)
 

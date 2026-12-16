@@ -35,7 +35,9 @@ LLM полностью опционален: без Ollama проект рабо
 | `coach/profile.py` | профиль слабых мест, серия дней, FSRS-retrievability |
 | `coach/accuracy.py` | точность Lichess: формула хода, `gameAccuracy` партии, точность по фазам |
 | `coach/lessons.py` | микро-уроки по мотивам ошибок |
-| `coach/web.py` | FastAPI: один поток `JOBS` для движка, SSE-разбор, `/api/pgn`, `/api/drill/*`, `/api/lessons/*` |
+| `coach/puzzles.py`, `scripts/fetch_puzzles.py` | импорт базы Lichess CC0, локальная SQLite-база `data/puzzles.db`, решение без движка |
+| `coach/position_report.py` | краткий объяснимый обзор позиции: материал, угрозы, структура, кандидатные линии |
+| `coach/web.py` | FastAPI: один поток `JOBS` для движка, SSE-разбор, `/api/pgn`, `/api/drill/*`, `/api/lessons/*`, `/api/puzzles/*` |
 | `coach/cli.py` | `play`, `review`, `drill`, `fen`, план дня, отчёт недели |
 | `web/app.js`, `web/index.html`, `web/style.css` | интерфейс: Chessground, чат тренера, импорт PGN, тренажёр, уроки, анимации, звук |
 
@@ -57,11 +59,12 @@ LLM полностью опционален: без Ollama проект рабо
 6. **SM-2 честный.** Первые интервалы 1/3/7 дней, пол ease 1.3, провал
    оставляет карточку на сегодня. Дубли «позиция + сыгранный + лучший ход»
    не создаются.
-7. **Интерфейс:** без эмодзи, русский язык, тёмная тема в духе Chess.com,
+7. **Задачи Lichess:** данные CC0 загружаются только явной командой; веб и тесты не ходят в сеть. Первый UCI-ход — setup, решение проверяется по UCI без Stockfish; для `mateIn1` допустим любой легальный мат.
+8. **Интерфейс:** без эмодзи, русский язык, тёмная тема в духе Chess.com,
    доступность (`role="dialog"`, `aria-modal`, `aria-live`, фокус в модалку,
    Escape, `prefers-reduced-motion`). Новые JS-зависимости не добавляем:
    Chessground уже лежит в `web/vendor/`.
-8. **Чужие ассеты не коммитим.** Графика Chess.com (`web/pieces/chesscom/`)
+9. **Чужие ассеты не коммитим.** Графика Chess.com (`web/pieces/chesscom/`)
    в `.gitignore`; в чистом клоне работают свободные фигуры `web/pieces/*.svg`
    (cburnett, GPLv2+). Подробности — `THIRD_PARTY.md`.
 

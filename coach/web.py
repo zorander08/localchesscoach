@@ -23,8 +23,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accuracy, config, drill, facts as F, lessons, openings, profile
-from .coach import Coach
+from . import accuracy, config, drill, facts as F, lessons, openings, profile, puzzles
+from .position_report import candidate_options, position_overview
+from .coach import Coach, position_hint_facts
 from .engine import Engine, Sparring
 from .human import HumanOpponent
 from .llm import LLM
@@ -233,6 +234,11 @@ class MoveIn(BaseModel):
     uci: str
 
 
+class PuzzleAnswerIn(BaseModel):
+    token: str
+    uci: str
+
+
 class PgnIn(BaseModel):
     """PGN для разбора и сторона, чьи ошибки считаем своими."""
 
@@ -241,6 +247,31 @@ class PgnIn(BaseModel):
 
 
 # ----------------------------------------------------------------- routes
+PUZZLES = puzzles.PuzzleService(config.DATA_DIR / "puzzles.db")
+
+
+@app.get("/api/puzzles/next")
+def api_puzzles_next(rating_min: int = 0, rating_max: int = 4000, theme: str | None = None) -> dict:
+    if rating_min < 0 or rating_max > 4000 or rating_min > rating_max:
+        raise HTTPException(status_code=400, detail="Некорректный диапазон рейтинга")
+    item = PUZZLES.next(rating_min, rating_max, theme)
+    if item is None:
+        return {"empty": True, "message": "База задач пуста. Запусти python scripts/fetch_puzzles.py."}
+    return {"empty": False, **item}
+
+
+@app.post("/api/puzzles/answer")
+def api_puzzles_answer(req: PuzzleAnswerIn) -> dict:
+    result = PUZZLES.answer(req.token, req.uci)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Задача не найдена или уже завершена")
+    if result.get("error") == "invalid":
+        raise HTTPException(status_code=400, detail="Ход должен быть в формате UCI")
+    if result.get("error") == "illegal":
+        raise HTTPException(status_code=400, detail="Нелегальный ход")
+    return result
+
+
 @app.post("/api/new")
 def api_new(req: NewGame) -> dict:
     return run(lambda: session().new(req.color, req.elo, req.use_llm))
@@ -712,6 +743,8 @@ def api_ask(req: AskIn) -> dict:
         idx = len(s.timeline) - 1 if req.ply is None else max(0, min(req.ply, len(s.timeline) - 1))
         board = chess.Board(s.timeline[idx])
         move = _find_move(board, req.text)
+        if board.is_game_over(claim_draw=True) and move is None:
+            return {"ply": idx, "kind": "position", "text": "Партия в этой позиции уже окончена. Выбери другой ход в истории или начни новую партию.", "source": "template", "best_uci": None, "candidates": []}
 
         if move is not None:
             use_llm = req.use_llm and bool(getattr(s.coach.llm, "enabled", False))
@@ -736,7 +769,10 @@ def api_ask(req: AskIn) -> dict:
             }
 
         # хода в вопросе нет — отвечаем про саму позицию
-        a = s.engine.analyse(board, multipv=1)
+        lower_text = req.text.lower()
+        asks_overview = any(k in lower_text for k in ("оцени позицию", "объясни позицию", "позицию целиком", "позиционный обзор", "разбери позицию"))
+        wants_candidates = asks_overview or any(k in lower_text for k in ("кандидат", "вариант", "сравни ходы", "какие ходы"))
+        a = s.engine.analyse(board, multipv=3 if wants_candidates else 1)
         cp = a.eval_cp(0)
         white_cp = cp if board.turn == chess.WHITE else -cp
         mate = a.best.mate if a.best else None
@@ -748,19 +784,46 @@ def api_ask(req: AskIn) -> dict:
             eval_str = f"{white_cp / 100:+.2f} (плюс у белых, минус у чёрных)"
         who = "белых" if board.turn == chess.WHITE else "чёрных"
 
-        wants_best = any(k in req.text.lower() for k in ("лучш", "best", "что играть", "как играть", "подскажи"))
+        wants_best = any(k in lower_text for k in ("лучш", "best", "что играть", "как играть", "подскажи"))
+        asks_threat = any(k in lower_text for k in ("угрож", "под удар", "опасност"))
+        asks_targets = any(k in lower_text for k in ("атаковать", "что бить", "что взять", "слабую фигуру"))
         best_uci = None
+        candidates = []
+        if asks_overview:
+            candidates = candidate_options(board, a)
+            best_uci = candidates[0]["uci"] if candidates else None
+            text = position_overview(board, eval_str, candidates)
+        elif asks_threat or asks_targets:
+            facts = position_hint_facts(board)
+            if asks_threat:
+                threats = facts["threats_against_me"][:3]
+                if threats:
+                    descriptions = [f"{x['piece']} на {x['square']} (примерный выигрыш {x['gain_pawns']:.1f} пешки)" for x in threats]
+                    text = "Прямо сейчас соперник может выгодно взять: " + "; ".join(descriptions) + ". Это проверка немедленных материальных угроз, не всех позиционных планов."
+                else:
+                    text = "По текущей позиции не нашёл немедленного выгодного взятия твоих фигур. Это не исключает шахов, тактических продолжений или позиционных угроз — проверь forcing-ходы соперника: шахи, взятия и нападения."
+            else:
+                targets = facts["loose_opponent"][:3]
+                forks = facts["forks_mine"][:2]
+                bits = [f"{x['piece']} на {x['square']} можно взять с выгодой около {x['gain_pawns']:.1f} пешки" for x in targets]
+                bits.extend(f"возможна вилка {x['piece']} по " + " и ".join(x["targets"]) for x in forks)
+                text = "Сначала проверь: " + "; ".join(bits) + "." if bits else "Немедленной выгодной цели по материалу не видно. Ищи шахи, взятия и угрозы, а затем сравни безопасность королей и активность фигур."
+        elif wants_candidates:
+            candidates = candidate_options(board, a)
+            best_uci = candidates[0]["uci"] if candidates else None
+            text = "Сравни кандидаты не по красоте хода: сначала проверь шахи, взятия и угрозы, затем посмотри, что меняется в каждой линии. Оценки движка — ориентир после твоего хода."
+        structured_answer = asks_threat or asks_targets or wants_candidates
         illegal = _move_like(req.text)
         # пример легального хода, чтобы подсказка не называла невозможный
         pawns = [m for m in board.legal_moves if board.piece_at(m.from_square).piece_type == chess.PAWN]
         example = board.san(pawns[0]) if pawns else board.san(next(iter(board.legal_moves)))
-        if illegal and not wants_best:
+        if illegal and not wants_best and not structured_answer:
             text = (
                 f"Ход {illegal[0]} в этой позиции невозможен — сейчас ход {who}. "
                 f"Оценка {eval_str}. Если хочешь, назови легальный ход (например {example}) "
                 f"или напиши «лучший ход»."
             )
-        elif wants_best and a.best and a.best.pv:
+        elif wants_best and not structured_answer and a.best and a.best.pv:
             cur = board.copy(stack=False)
             sans = []
             for m in a.best.pv[:4]:
@@ -773,7 +836,7 @@ def api_ask(req: AskIn) -> dict:
                 f"Сейчас ход {who}, оценка {eval_str}. "
                 f"Лучший ход — {sans[0]}, движок видит линию: {' '.join(sans)}."
             )
-        else:
+        elif not structured_answer:
             hint_text = s.coach.hint_position(board, level=1, include_eval=False)
             text = (
                 f"Сейчас ход {who}, оценка {eval_str}. {hint_text} "
@@ -783,8 +846,9 @@ def api_ask(req: AskIn) -> dict:
             "ply": idx,
             "kind": "position",
             "text": text,
-            "source": "template",
+            "source": "engine" if structured_answer or best_uci else "template",
             "best_uci": best_uci,
+            "candidates": candidates,
         }
 
     return run(go)

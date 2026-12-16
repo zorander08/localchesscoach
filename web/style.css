@@ -851,3 +851,27 @@ body:not(.pieces-free) .cg-wrap piece.bishop.black { background-image: url(piece
 body:not(.pieces-free) .cg-wrap piece.rook.black { background-image: url(pieces/chesscom/bR.webp); }
 body:not(.pieces-free) .cg-wrap piece.queen.black { background-image: url(pieces/chesscom/bQ.webp); }
 body:not(.pieces-free) .cg-wrap piece.king.black { background-image: url(pieces/chesscom/bK.webp); }
+
+/* Фильтры локальных задач */
+.puzzle-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; color: var(--muted, #aab2bd); }
+.puzzle-filters label { display: flex; align-items: center; gap: 6px; }
+.puzzle-filters input { width: 82px; min-height: 38px; padding: 6px 8px; border: 1px solid #4b5563; border-radius: 6px; background: #171a20; color: #f4f4f4; }
+.puzzle-filters label:last-child input { width: 120px; }
+@media (prefers-reduced-motion: reduce) { #puzzles-board * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+.move-candidates { display: grid; gap: 6px; margin: 8px 0; }
+.move-candidate { display: grid; gap: 3px; width: 100%; padding: 8px 10px; border: 1px solid #3f4854; border-radius: 8px; background: #202630; color: #eef2f7; text-align: left; cursor: pointer; }
+.move-candidate:hover, .move-candidate:focus-visible { border-color: #9bc15a; outline: 2px solid #9bc15a; outline-offset: 1px; }
+.move-candidate span { color: #b9c2ce; font-size: .9em; }
+
+@keyframes candidate-arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.move-candidate { animation: candidate-arrive 180ms ease-out both; transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease; }
+.move-candidate:hover { background: #29313b; transform: translateY(-1px); }
+.candidate-reason { color: #d7e8b7 !important; }
+@media (prefers-reduced-motion: reduce) {
+  .move-candidate { animation: none; transition: none; }
+}
+.msg.multiline { white-space: pre-line; }

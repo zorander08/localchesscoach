@@ -951,7 +951,7 @@ function coachRow(inner) {
 function addCoachMessage({ text, grade, source }) {
   if (!text) return;
   const el = document.createElement("div");
-  el.className = "msg " + (grade || "");
+  el.className = "msg " + (grade || "") + (String(text).includes("\n") ? " multiline" : "");
   const label =
     {
       brilliant: "Блестяще", great: "Единственный ход", best: "Лучший ход",
@@ -963,6 +963,37 @@ function addCoachMessage({ text, grade, source }) {
     escapeHtml(text) +
     (source ? `<span class="src">${source === "llm" ? "локальная модель" : "факты движка"}</span>` : "");
   chatEl.appendChild(coachRow(el));
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+function addCandidateChoices(candidates) {
+  const group = document.createElement("div");
+  group.className = "move-candidates";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Кандидатные ходы по оценке движка");
+  for (const [index, candidate] of candidates.entries()) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "move-candidate";
+    button.setAttribute("aria-label", `Кандидат ${index + 1}: ${candidate.move}, оценка ${candidate.eval}. Показать линию.`);
+    const title = document.createElement("strong");
+    title.textContent = `${index + 1}. ${candidate.move} · ${candidate.eval}`;
+    const line = document.createElement("span");
+    line.textContent = candidate.line;
+    button.append(title, line);
+    if (candidate.reason) {
+      const reason = document.createElement("span");
+      reason.className = "candidate-reason";
+      reason.textContent = candidate.reason;
+      button.appendChild(reason);
+    }
+    button.addEventListener("click", () => {
+      setShapesAnimated([{ orig: candidate.uci.slice(0, 2), dest: candidate.uci.slice(2, 4), brush: "green" }]);
+      addCoachMessage({ text: `Линия после ${candidate.move}: ${candidate.line}. ${candidate.reason ? `Вариант отмечен: ${candidate.reason}. ` : "Тактической метки в короткой линии нет. "}Оценка ${candidate.eval} для стороны, чей ход. Проверь ответ соперника в этой линии.`, source: "engine" });
+    });
+    group.appendChild(button);
+  }
+  chatEl.appendChild(coachRow(group));
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
@@ -2936,6 +2967,7 @@ async function ask() {
     });
     clearThinking();
     addCoachMessage({ text: r.text, grade: r.grade || "", source: r.source });
+    if (r.candidates?.length) addCandidateChoices(r.candidates);
     if (r.best_uci) {
       setShapesAnimated([{ orig: r.best_uci.slice(0, 2), dest: r.best_uci.slice(2, 4), brush: "green" }]);
     }
@@ -3017,3 +3049,100 @@ async function boot() {
 }
 
 boot();
+
+/* ------------------------------------------------------------- тактические задачи Lichess */
+let puzzleCg = null;
+let puzzleToken = null;
+let puzzleFen = null;
+let puzzleLegal = [];
+let puzzleReturnFocus = null;
+let puzzleSolved = 0;
+const puzzleOverlay = $("puzzles-overlay");
+const puzzleStatus = $("puzzles-status");
+function puzzleBoard(fen) {
+  puzzleFen = fen;
+  const info = drillLegalPosition(fen);
+  puzzleLegal = info.legal;
+  const turn = info.turn;
+  const opts = {
+    fen, orientation: turn, turnColor: turn, check: info.inCheck ? turn : false,
+    coordinates: true, animation: { enabled: !matchMedia("(prefers-reduced-motion: reduce)").matches, duration: 180 },
+    movable: { free: false, color: turn, dests: destsMap(puzzleLegal), showDests: true,
+      events: { after: (orig, dest) => {
+        const candidates = puzzleLegal.filter((u) => u.startsWith(orig + dest) && u.length === 5);
+        if (candidates.length) { puzzleBoard(puzzleFen); puzzlePromotion(orig, candidates); }
+        else puzzleSubmit(orig + dest);
+      } } },
+    premovable: { enabled: false },
+    draggable: { enabled: true },
+    drawable: { enabled: false },
+    assets: { baseUrl: "pieces/" },
+  };
+  if (puzzleCg) puzzleCg.set(opts);
+  else puzzleCg = Chessground($("puzzles-board"), opts);
+}
+function puzzlePromotion(from, moves) {
+  const promo = $("puzzles-promo");
+  promo.innerHTML = "";
+  for (const [code, label] of [["q", "Ферзь"], ["r", "Ладья"], ["b", "Слон"], ["n", "Конь"]]) {
+    const move = moves.find((u) => u.endsWith(code));
+    if (!move) continue;
+    const button = document.createElement("button"); button.type = "button"; button.className = "btn";
+    button.textContent = label; button.addEventListener("click", () => { promo.hidden = true; puzzleSubmit(move); });
+    promo.append(button);
+  }
+  promo.hidden = false; promo.querySelector("button")?.focus();
+}
+async function puzzleSubmit(uci) {
+  if (!puzzleToken || !puzzleLegal.includes(uci)) return;
+  puzzleToken = puzzleToken;
+  try {
+    const result = await api("/api/puzzles/answer", { token: puzzleToken, uci });
+    if (!result.correct) { puzzleStatus.textContent = "Неверно. Попробуй другой ход."; puzzleBoard(puzzleFen); return; }
+    if (result.complete) { puzzleToken = null; puzzleSolved += 1; $("puzzles-progress").textContent = `Решено: ${puzzleSolved}`; puzzleStatus.textContent = "Верно. Задача решена! Нажми «Следующая»."; return; }
+    puzzleStatus.textContent = result.reply ? `Верно. Ответ соперника: ${result.reply}. Продолжай.` : "Верно. Продолжай решение.";
+    puzzleBoard(result.fen);
+  } catch (error) { puzzleStatus.textContent = error.message; }
+}
+async function puzzleNext() {
+  puzzleToken = null; puzzleStatus.textContent = "Подбираю задачу…";
+  try {
+    const min = Number($("puzzles-rating-min").value);
+    const max = Number($("puzzles-rating-max").value);
+    const theme = $("puzzles-theme").value.trim();
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 4000 || min > max) throw new Error("Проверь диапазон рейтинга (0–4000).");
+    const params = new URLSearchParams({ rating_min: String(min), rating_max: String(max) });
+    if (theme) params.set("theme", theme);
+    const item = await api(`/api/puzzles/next?${params.toString()}`);
+    if (item.empty) { puzzleStatus.textContent = item.message; return; }
+    puzzleToken = item.token;
+    puzzleStatus.textContent = `Рейтинг ${item.rating} · ${item.themes}`;
+    puzzleBoard(item.fen);
+  } catch (error) { puzzleStatus.textContent = error.message; }
+}
+function openPuzzles() {
+  puzzleReturnFocus = document.activeElement;
+  puzzleOverlay.hidden = false;
+  for (const el of document.body.children) if (el !== puzzleOverlay && el instanceof HTMLElement) el.setAttribute("inert", "");
+  $("puzzles-close").focus(); puzzleNext();
+}
+function closePuzzles() {
+  puzzleOverlay.hidden = true; puzzleToken = null;
+  for (const el of document.body.children) el.removeAttribute?.("inert");
+  puzzleReturnFocus?.focus?.();
+}
+$("btn-puzzles")?.addEventListener("click", openPuzzles);
+$("puzzles-close")?.addEventListener("click", closePuzzles);
+$("puzzles-close-btn")?.addEventListener("click", closePuzzles);
+$("puzzles-next")?.addEventListener("click", puzzleNext);
+document.addEventListener("keydown", (event) => {
+  if (puzzleOverlay?.hidden) return;
+  if (event.key === "Escape") { event.preventDefault(); closePuzzles(); }
+  if (event.key === "Tab") {
+    const focusable = [...$("puzzles-modal").querySelectorAll("button:not([disabled]), [href], input, textarea, select")];
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+});

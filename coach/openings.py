@@ -17,8 +17,12 @@ _cache: dict[str, list[str]] | None = None
 def _book() -> dict[str, list[str]]:
     global _cache
     if _cache is None:
-        with open(_DATA, encoding="utf-8") as f:
-            _cache = json.load(f)
+        if not _DATA.is_file():
+            # Отсутствие опциональной книги не должно ломать создание партии.
+            _cache = {}
+        else:
+            with open(_DATA, encoding="utf-8") as f:
+                _cache = json.load(f)
     return _cache
 
 

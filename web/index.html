@@ -17,6 +17,7 @@
     <button id="btn-import" class="btn" type="button" aria-haspopup="dialog" aria-label="Импортировать партию из PGN">Импорт PGN</button>
     <button id="btn-drill" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть тренажёр повторения ошибок">Тренажёр</button>
     <button id="btn-lessons" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Уроки</button>
+    <button id="btn-puzzles" class="btn" type="button" aria-haspopup="dialog" aria-label="Решать тактические задачи">Задачи</button>
     <button id="btn-hint" class="btn">Подсказка</button>
     <button id="btn-undo" class="btn">Отменить</button>
     <button id="btn-flip" class="btn icon" title="Перевернуть доску" aria-label="Перевернуть доску">⇅</button>
@@ -92,6 +93,8 @@
           <button data-q="Почему этот ход плохо?">Почему плохо?</button>
           <button data-q="Лучший ход">Лучший ход</button>
           <button data-q="Что мне угрожает?">Что угрожает?</button>
+          <button data-q="Какие ходы-кандидаты стоит сравнить?">Ходы-кандидаты</button>
+          <button data-q="Оцени позицию целиком">Обзор позиции</button>
         </div>
         <div class="ask-row">
           <input id="ask-input" placeholder="Спроси тренера: «почему Nxe5 плохо?», «лучший ход»…" autocomplete="off" aria-label="Спросить тренера">
@@ -285,6 +288,18 @@
       <button class="btn primary" id="import-start" type="button">Разобрать партию</button>
     </div>
   </div>
+</div>
+
+<div class="overlay drill-overlay" id="puzzles-overlay" hidden>
+  <section class="modal drill-modal" id="puzzles-modal" role="dialog" aria-modal="true" aria-labelledby="puzzles-title">
+    <div class="drill-head"><h2 class="drill-title" id="puzzles-title">Тактические задачи</h2>
+      <button class="btn icon" id="puzzles-close" type="button" aria-label="Закрыть задачи">×</button></div>
+    <p class="drill-plan" id="puzzles-status" aria-live="polite">Загрузка…</p>
+    <div class="puzzle-filters"><label>Рейтинг от <input id="puzzles-rating-min" type="number" min="0" max="4000" value="0"></label><label>до <input id="puzzles-rating-max" type="number" min="0" max="4000" value="4000"></label><label>Тема <input id="puzzles-theme" type="text" maxlength="32" placeholder="например fork"></label></div>
+    <p class="drill-meta" id="puzzles-progress" aria-live="polite">Решено: 0</p>
+    <div class="drill-board-wrap"><div class="board drill-board" id="puzzles-board" aria-label="Доска тактической задачи"></div><div class="drill-promo" id="puzzles-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div></div>
+    <div class="modal-actions"><button class="btn" id="puzzles-close-btn" type="button">Закрыть</button><button class="btn primary" id="puzzles-next" type="button">Следующая</button></div>
+  </section>
 </div>
 
 <script type="module" src="app.js"></script>

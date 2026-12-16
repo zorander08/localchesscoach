@@ -31,7 +31,7 @@ sh run.sh            # Linux / macOS
 pip install -r requirements.txt -r requirements-dev.txt   # dev — pytest
 python scripts/fetch_stockfish.py                         # Stockfish в engines/stockfish/
 python -m coach.web                                       # http://127.0.0.1:8000
-python -m pytest                                          # 184 теста, движок не нужен
+python -m pytest                                          # 195 тестов, движок не нужен
 
 # необязательно, для запуска в отдельном окне (python -m coach.app):
 pip install pywebview

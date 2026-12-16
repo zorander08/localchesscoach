@@ -1,0 +1,13 @@
+# Ядро: шахматные правила и HTTP-клиент к Ollama / OpenAI-совместимому серверу
+chess>=1.11
+requests>=2.31
+
+# Веб-интерфейс (coach/web.py, coach/app.py)
+fastapi>=0.115
+uvicorn>=0.30
+
+# Необязательно: отдельное окно вместо браузера (python -m coach.app)
+# pywebview>=5.0
+
+# Необязательно: соперник Maia-3 (ставится отдельно из исходников)
+# git clone https://github.com/CSSLab/maia3 && pip install ./maia3

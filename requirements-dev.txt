@@ -1,0 +1,4 @@
+# Зависимости для разработки и CI. Ставятся поверх основных:
+#   pip install -r requirements.txt -r requirements-dev.txt
+-r requirements.txt
+pytest>=8.0

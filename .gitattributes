@@ -1,0 +1,12 @@
+# Текстовые файлы нормализуем к LF: репозиторий общий для Windows/Linux/CI.
+* text=auto eol=lf
+
+# Windows-скрипты должны остаться CRLF, иначе PowerShell местами ругается.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.webp binary
+*.wav binary
+*.exe binary

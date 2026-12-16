@@ -1,0 +1,6 @@
+# Конфигурация инструментов. Зависимости — в requirements.txt / requirements-dev.txt
+# (проект запускается из корня репозитория: `python -m coach.web`, `python -m coach review ...`).
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

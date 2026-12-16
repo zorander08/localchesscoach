@@ -1,0 +1,7 @@
+{
+  "name": "chesscoach-web",
+  "private": true,
+  "type": "module",
+  "description": "Статика ChessCoach: app.js — ES-модуль, сборки нет. package.json нужен только чтобы Node (и линтеры) понимали .js как ESM.",
+  "license": "GPL-3.0-or-later"
+}

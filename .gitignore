@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Тесты и линтеры
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Локальные данные: база тренажёра, партии, отчёты
+data/
+*.db
+*.sqlite3
+*.pgn
+*.log
+
+# Движки (Stockfish ~100 МБ, Maia — веса): ставятся скриптом, не коммитятся
+engines/
+
+# Секреты и настройки окружения
+.env
+.env.local
+
+# Графика Chess.com: их копирайт, только для личного локального использования.
+# В чистом клоне вместо неё автоматически берутся свободные фигуры web/pieces/*.svg.
+web/pieces/chesscom/
+
+# ОС и редакторы
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp

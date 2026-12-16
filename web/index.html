@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChessCoach</title>
+<link rel="icon" type="image/svg+xml" href="pieces/wK.svg">
+<link rel="stylesheet" href="vendor/chessground.base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="pieces-free">
+<header class="topbar">
+  <div class="brand"><span class="logo">♞</span> ChessCoach</div>
+  <div class="top-actions">
+    <button id="btn-new" class="btn primary">Новая партия</button>
+    <button id="btn-review" class="btn">Разбор</button>
+    <button id="btn-import" class="btn" type="button" aria-haspopup="dialog" aria-label="Импортировать партию из PGN">Импорт PGN</button>
+    <button id="btn-drill" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть тренажёр повторения ошибок">Тренажёр</button>
+    <button id="btn-lessons" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Уроки</button>
+    <button id="btn-hint" class="btn">Подсказка</button>
+    <button id="btn-undo" class="btn">Отменить</button>
+    <button id="btn-flip" class="btn icon" title="Перевернуть доску" aria-label="Перевернуть доску">⇅</button>
+    <button id="btn-sound" class="btn icon" type="button" aria-label="Включить или выключить звук" aria-pressed="false" title="Выключить звук">
+      <svg class="icon-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"></path></svg>
+      <svg class="icon-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"></path><path d="m16 9 5 6M21 9l-5 6"></path></svg>
+    </button>
+  </div>
+</header>
+
+<main class="app">
+  <section class="board-col">
+    <div class="playerbar">
+      <div class="avatar dark"><img id="opp-avatar" src="pieces/bK.svg" alt="Аватар соперника"></div>
+      <div class="pinfo">
+        <div class="pname" id="opp-name">Соперник</div>
+        <div class="prating" id="opp-rating">1400</div>
+      </div>
+      <div class="captured" id="opp-captured"></div>
+      <div class="mat" id="opp-mat"></div>
+    </div>
+
+    <div class="board-row">
+      <div class="evalbar" id="evalbar" title="Оценка позиции" role="img" aria-label="Оценка позиции">
+        <div class="eval-fill" id="eval-fill"></div>
+        <div class="eval-num" id="eval-num" aria-hidden="true">0.0</div>
+      </div>
+      <div class="board-area">
+        <div class="board" id="board"></div>
+        <div class="promo" id="promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div>
+        <div class="result-layer" id="result-layer" hidden role="dialog" aria-label="Результат партии"></div>
+      </div>
+    </div>
+
+    <div class="review-progress" id="review-progress" hidden>
+      <div class="review-progress-head">
+        <span id="review-progress-label" aria-live="polite">Разбираю партию: 0 из 0</span>
+        <button class="btn review-cancel" id="review-cancel" type="button">Отмена</button>
+      </div>
+      <div class="review-progress-track" id="review-progress-bar" role="progressbar" aria-label="Прогресс разбора партии" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="review-progress-fill" id="review-progress-fill"></div>
+      </div>
+    </div>
+
+    <div class="history-bar" id="history-bar" hidden role="status">
+      <span>Смотришь позицию после хода <b id="history-ply">0</b></span>
+      <button class="btn" id="history-back">Вернуться к игре</button>
+    </div>
+
+    <div class="playerbar">
+      <div class="avatar light"><img id="me-avatar" src="pieces/wK.svg" alt="Твой аватар"></div>
+      <div class="pinfo">
+        <div class="pname">Ты</div>
+        <div class="prating" id="me-rating">1400</div>
+      </div>
+      <div class="captured" id="me-captured"></div>
+      <div class="mat" id="me-mat"></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="panel coach-panel">
+      <div class="coach-head">
+        <img class="coach-img small" src="coach.png" alt="Тренер">
+        <div>
+          <div class="coach-name">Coach</div>
+          <div class="coach-sub" id="coach-sub">Stockfish 19</div>
+        </div>
+      </div>
+      <div class="chat" id="chat" role="log" aria-live="polite" aria-label="Сообщения тренера"></div>
+      <div class="askbar">
+        <div class="ask-chips">
+          <button data-q="Почему этот ход плохо?">Почему плохо?</button>
+          <button data-q="Лучший ход">Лучший ход</button>
+          <button data-q="Что мне угрожает?">Что угрожает?</button>
+        </div>
+        <div class="ask-row">
+          <input id="ask-input" placeholder="Спроси тренера: «почему Nxe5 плохо?», «лучший ход»…" autocomplete="off" aria-label="Спросить тренера">
+          <button id="ask-send" class="btn primary" title="Отправить" aria-label="Отправить сообщение">→</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel moves-panel">
+      <div class="panel-title">Ходы</div>
+      <div class="opening-name" id="opening-name"></div>
+      <svg class="chart" id="chart" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
+      <div class="moves" id="moves" aria-label="Список ходов"></div>
+    </div>
+  </aside>
+</main>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="modal coach-lobby" role="dialog" aria-modal="true" aria-labelledby="lobby-title">
+    <div class="lobby-title" id="lobby-title">Играть с тренером</div>
+
+    <div class="lobby-head">
+      <img class="coach-img" src="coach.png" alt="Тренер">
+      <div class="bubble">Добро пожаловать! Давай сыграем партию, и я по ходу буду подсказывать и объяснять.</div>
+    </div>
+
+    <div class="lobby-row">
+      <span class="lobby-label">Я играю:</span>
+      <div class="side-seg" id="seg-color" role="group" aria-label="Выбор цвета фигур">
+        <button data-value="white" class="active" title="Белыми" aria-label="Играть белыми" aria-pressed="true"><img src="pieces/side-white.svg" alt=""></button>
+        <button data-value="random" title="Случайным цветом" aria-label="Случайный цвет" aria-pressed="false"><img src="pieces/side-random.svg" alt=""></button>
+        <button data-value="black" title="Чёрными" aria-label="Играть чёрными" aria-pressed="false"><img src="pieces/side-black.svg" alt=""></button>
+      </div>
+    </div>
+
+    <div class="skill-cards" id="skill-cards">
+      <button data-elo="800" aria-pressed="false"><b>Любитель</b><span>Более лёгкая партия, чтобы ты мог сосредоточиться на обучении.</span></button>
+      <button data-elo="1400" class="active" aria-pressed="true"><b>Равная борьба</b><span>Равная партия, в которой можно играть, пока учишься.</span></button>
+      <button data-elo="2000" aria-pressed="false"><b>Отправляем вызов</b><span>Сложная партия, которая побуждает тебя соревноваться и учиться.</span></button>
+    </div>
+
+    <button class="levels-toggle" id="levels-toggle" aria-expanded="false" aria-controls="levels">Показать все уровни <span>⌄</span></button>
+    <div class="levels" id="levels" hidden>
+      <button data-elo="600" aria-pressed="false">Новичок <span>600</span></button>
+      <button data-elo="1000" aria-pressed="false">Любитель <span>1000</span></button>
+      <button data-elo="1400" class="active" aria-pressed="true">Средний <span>1400</span></button>
+      <button data-elo="1800" aria-pressed="false">Продвинутый <span>1800</span></button>
+      <button data-elo="2200" aria-pressed="false">Эксперт <span>2200</span></button>
+      <button data-elo="2600" aria-pressed="false">Мастер <span>2600</span></button>
+    </div>
+
+    <div class="field checkbox">
+      <label><input type="checkbox" id="use-llm"> Живые тексты от модели (медленнее; по умолчанию — проверенные шаблоны)</label>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn" id="modal-cancel">Отмена</button>
+      <button class="btn primary big" id="modal-start">Играть</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay drill-overlay" id="drill-overlay" hidden>
+  <div class="modal drill-modal" id="drill-modal" role="dialog" aria-modal="true" aria-labelledby="drill-title">
+    <div class="drill-head">
+      <h2 class="drill-title" id="drill-title">Повторение ошибок</h2>
+      <button class="btn icon drill-close" id="drill-close" type="button" aria-label="Закрыть тренажёр" title="Закрыть тренажёр">×</button>
+    </div>
+
+    <p class="drill-plan" id="drill-plan">Загружаю план…</p>
+    <p class="drill-meta" id="drill-weakness" hidden></p>
+    <p class="drill-meta" id="drill-streak" hidden></p>
+    <p class="drill-phrase" id="drill-phrase" hidden></p>
+
+    <div class="drill-progress" id="drill-progress" hidden>
+      <span class="drill-progress-label" id="drill-progress-label" aria-live="polite">0 из 0</span>
+      <div class="drill-progress-track" id="drill-progress-bar" role="progressbar" aria-label="Прогресс тренажёра" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="drill-progress-fill" id="drill-progress-fill"></div>
+      </div>
+    </div>
+
+    <div class="drill-empty" id="drill-empty" hidden>
+      <p id="drill-empty-text">На сегодня всё.</p>
+    </div>
+
+    <div id="drill-game" hidden>
+      <div class="drill-board-wrap">
+        <div class="board drill-board" id="drill-board" aria-label="Доска тренажёра"></div>
+        <div class="drill-promo" id="drill-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div>
+      </div>
+      <p class="drill-hint" id="drill-hint"></p>
+      <div class="drill-result" id="drill-result" aria-live="polite" hidden>
+        <div class="drill-result-title" id="drill-result-title"></div>
+        <p class="drill-result-text" id="drill-result-text"></p>
+      </div>
+    </div>
+
+    <div class="drill-summary" id="drill-summary" hidden>
+      <h3 id="drill-summary-title">Готово</h3>
+      <p id="drill-summary-text"></p>
+    </div>
+
+    <p class="drill-error" id="drill-error" role="status" aria-live="polite" hidden></p>
+
+    <div class="modal-actions drill-actions">
+      <button class="btn" id="drill-close-btn" type="button" aria-label="Закрыть тренажёр">Закрыть</button>
+      <button class="btn primary" id="drill-next" type="button" aria-label="Показать следующую карточку" hidden>Следующая</button>
+      <button class="btn primary" id="drill-again" type="button" aria-label="Пройти тренажёр ещё раз" hidden>Ещё раз</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay drill-overlay lessons-overlay" id="lessons-overlay" hidden>
+  <div class="modal drill-modal lessons-modal" id="lessons-modal" role="dialog" aria-modal="true" aria-labelledby="lessons-title">
+    <div class="drill-head">
+      <h2 class="drill-title" id="lessons-title">Уроки</h2>
+      <button class="btn icon drill-close" id="lessons-close" type="button" aria-label="Закрыть уроки" title="Закрыть уроки">×</button>
+    </div>
+
+    <p class="drill-plan" id="lessons-plan">Загружаю уроки…</p>
+    <p class="drill-meta" id="lessons-topic" hidden></p>
+    <div class="lessons-motifs" id="lessons-motifs" role="group" aria-label="Темы уроков" hidden></div>
+
+    <div class="drill-progress" id="lessons-progress" hidden>
+      <span class="drill-progress-label" id="lessons-progress-label" aria-live="polite">0 из 0</span>
+      <div class="drill-progress-track" id="lessons-progress-bar" role="progressbar" aria-label="Прогресс уроков" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+        <div class="drill-progress-fill" id="lessons-progress-fill"></div>
+      </div>
+    </div>
+
+    <div class="drill-empty" id="lessons-empty" hidden>
+      <p id="lessons-empty-text">Пока нет уроков.</p>
+    </div>
+
+    <div id="lessons-game" hidden>
+      <div class="drill-board-wrap">
+        <div class="board drill-board" id="lessons-board" aria-label="Доска урока"></div>
+        <div class="drill-promo" id="lessons-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div>
+      </div>
+      <p class="drill-hint" id="lessons-prompt"></p>
+      <div class="lessons-hint-row">
+        <button class="btn" id="lessons-hint-btn" type="button" aria-label="Показать подсказку к уроку">Подсказка</button>
+      </div>
+      <p class="lessons-hint" id="lessons-hint" hidden></p>
+      <div class="drill-result" id="lessons-result" aria-live="polite" hidden>
+        <div class="drill-result-title" id="lessons-result-title"></div>
+        <p class="drill-result-text" id="lessons-result-text"></p>
+      </div>
+    </div>
+
+    <div class="drill-summary" id="lessons-summary" hidden>
+      <h3 id="lessons-summary-title">Готово</h3>
+      <p id="lessons-summary-text"></p>
+    </div>
+
+    <p class="drill-error" id="lessons-error" role="status" aria-live="polite" hidden></p>
+
+    <div class="modal-actions drill-actions">
+      <button class="btn" id="lessons-close-btn" type="button" aria-label="Закрыть уроки">Закрыть</button>
+      <button class="btn primary" id="lessons-next" type="button" aria-label="Показать следующую позицию" hidden>Следующая</button>
+      <button class="btn primary" id="lessons-again" type="button" aria-label="Пройти уроки ещё раз" hidden>Ещё раз</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay drill-overlay import-overlay" id="import-overlay" hidden>
+  <div class="modal drill-modal import-modal" id="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="drill-head">
+      <h2 class="drill-title" id="import-title">Импорт партии из PGN</h2>
+      <button class="btn icon drill-close" id="import-close" type="button" aria-label="Закрыть импорт PGN" title="Закрыть импорт PGN">×</button>
+    </div>
+
+    <p class="drill-plan">Вставь PGN или выбери файл — тренер разберёт партию и сохранит ошибки в тренажёр.</p>
+
+    <div class="import-body">
+      <div class="import-row">
+        <input type="file" id="import-file" class="import-file-input" accept=".pgn,.txt,text/plain" aria-label="Выбрать файл PGN">
+        <button type="button" class="btn import-example-btn" id="import-example" aria-label="Вставить пример партии">Пример</button>
+      </div>
+      <textarea id="import-pgn" class="import-textarea" rows="8" spellcheck="false" autocomplete="off" placeholder='[Event "Партия"]&#10;1. e4 e5 2. Nf3 Nc6 ...' aria-label="Текст партии в формате PGN"></textarea>
+      <div class="seg import-side" id="import-side" role="group" aria-label="За кого разбирать партию">
+        <button type="button" data-side="white" class="active" aria-pressed="true">Я играл белыми</button>
+        <button type="button" data-side="black" aria-pressed="false">Я играл чёрными</button>
+      </div>
+    </div>
+
+    <p class="drill-error" id="import-error" role="status" aria-live="polite" hidden></p>
+
+    <div class="modal-actions drill-actions">
+      <button class="btn" id="import-cancel" type="button">Отмена</button>
+      <button class="btn primary" id="import-start" type="button">Разобрать партию</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

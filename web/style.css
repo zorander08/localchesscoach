@@ -1,0 +1,853 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  /* токены chess.com (из слепка страницы) */
+  --bg: #312e2b;               /* gray-800 */
+  --bg-2: #262421;            /* gray-900 */
+  --gray-700: #4b4847;
+  --gray-600: #666564;
+  --gray-500: #8b8987;
+  --gray-400: #bebdb9;
+  --gray-300: #dad8d6;
+  --gray-200: #e7e6e5;
+  --card: rgba(255, 255, 255, .05);
+  --card-2: rgba(255, 255, 255, .1);
+  --text: rgba(255, 255, 255, .72);
+  --text-strong: #ffffff;
+  --muted: rgba(255, 255, 255, .5);
+  --green: #81b64c;
+  --green-400: #5d9948;
+  --green-500: #45753c;
+  --aqua: #26c2a3;
+  --slate: #749bbf;
+  --red: #fa412d;
+  --light-sq: #ebecd0;
+  --dark-sq: #739552;
+  --radius: 8px;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  /* тонкие скроллбары в Firefox; для WebKit — правила в конце файла */
+  scrollbar-width: thin;
+  scrollbar-color: #55524e transparent;
+}
+
+/* ----------------------------------------------------------- topbar */
+.topbar {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--bg);
+  border-bottom: 1px solid rgba(0, 0, 0, .25);
+}
+.brand { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+.logo { color: var(--green); font-size: 24px; }
+.top-actions { display: flex; gap: 8px; }
+
+.btn {
+  background: var(--gray-700);
+  color: var(--text-strong);
+  border: none;
+  border-radius: var(--radius);
+  padding: 9px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .12s, transform .05s;
+  font-family: inherit;
+}
+.btn:hover { background: #5a5755; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.primary { background: var(--green); color: #fff; }
+.btn.primary:hover { background: var(--green-400); }
+.btn.icon { padding: 9px 12px; }
+/* disabled-кнопка не реагирует (нативный disabled) и не подсвечивается при наведении */
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled:hover { background: var(--gray-700); }
+.btn.primary:disabled:hover { background: var(--green); }
+
+/* видимый фокус при навигации с клавиатуры (MDN :focus-visible) */
+:focus-visible { outline: 2px solid var(--aqua); outline-offset: 2px; }
+/* у поля ввода фокус показывает рамка ниже, двойная обводка не нужна */
+.askbar input:focus-visible { outline: none; }
+
+/* ----------------------------------------------------------- layout */
+.app {
+  /* вычитаемые части в формуле доски: запас под плашки игроков, отступы и боковую панель */
+  --board-vh-sub: 205px;
+  --board-vw-sub: 500px;
+  --board-min: 280px;
+  --eval-gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(420px, 1fr) 380px;
+  gap: 22px;
+  padding: 16px 22px;
+  height: calc(100% - 58px);
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.board-col {
+  /* размер доски считается здесь, чтобы при видимой плашке истории (:has ниже)
+     можно было убавить высоту, не трогая .app */
+  --eval-w: clamp(28px, calc(var(--board-size) * 0.052), 38px);
+  --board-size: clamp(var(--board-min), min(calc(100vh - var(--board-vh-sub)), calc(100vw - var(--board-vw-sub))), 820px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(var(--board-size) + var(--eval-w) + var(--eval-gap));
+  max-width: 100%;
+  margin: 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+/* когда видна плашка «Смотришь позицию…», доска чуть меньше, и нижняя
+   плашка игрока не уезжает за нижний край окна на минимальной высоте */
+.board-col:has(> .history-bar:not([hidden])),
+.board-col:has(> .review-progress:not([hidden])) {
+  --board-vh-sub: 252px;
+}
+
+.playerbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+  min-height: 46px;
+  flex: 0 0 auto;
+  /* левый край плашки совпадает с левым краем доски (шкала + зазор) при любом размере */
+  margin-left: calc(var(--eval-w) + var(--eval-gap));
+  background: transparent;
+  border-radius: 0;
+  margin-bottom: 2px;
+  min-width: 0;
+}
+.playerbar .avatar {
+  width: 34px; height: 34px; border-radius: 6px;
+  display: grid; place-items: center; font-size: 18px;
+  background: var(--gray-700);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.playerbar .avatar img { width: 100%; height: 100%; object-fit: contain; padding: 2px; }
+/* flex-элемент обязан уметь сжиматься ниже контента, иначе длинное имя
+   ломает строку, а не обрезается многоточием */
+.pinfo { flex: 1; min-width: 0; }
+.pname { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prating { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ----------------------------------------------------------- board */
+.board-row { display: flex; gap: var(--eval-gap); align-items: stretch; justify-content: flex-start; }
+
+.evalbar {
+  width: var(--eval-w);
+  flex: 0 0 var(--eval-w);
+  border-radius: 3px;
+  background: #403e3b;
+  border: 1px solid #1b1a18;
+  position: relative;
+  overflow: hidden;
+}
+.eval-fill {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  height: 50%;
+  background: #f4f4f1;
+  transition: height .35s ease;
+}
+/* белая заливка всегда со стороны белых: при перевёрнутой доске — сверху */
+.eval-fill.flipped { bottom: auto; top: 0; }
+.eval-num {
+  /* плашка со своим фоном: цифра читается и на белой, и на тёмной части шкалы
+     при любой оценке и любой ориентации доски */
+  position: absolute; left: 50%; top: 4px;
+  transform: translateX(-50%);
+  background: rgba(24, 23, 21, .78);
+  color: #fff;
+  border-radius: 3px;
+  padding: 2px 3px;
+  font-size: 9px; font-weight: 700;
+  letter-spacing: -.3px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.board-area { position: relative; width: var(--board-size); }
+
+.board {
+  width: var(--board-size);
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  touch-action: none;
+}
+
+/* классическая шахматная раскраска (как на chess.com) */
+.board cg-board {
+  background-image: url(board-bg.png);
+  background-size: cover;
+}
+.cg-wrap square.last-move { background-color: rgba(155, 199, 0, .41); }
+.cg-wrap square.move-dest {
+  background: radial-gradient(rgba(20, 85, 30, .5) 22%, #208530 0, rgba(0, 0, 0, .3) 0, rgba(0, 0, 0, 0) 0);
+}
+.cg-wrap square.move-dest:hover { background: rgba(20, 85, 30, .3); }
+.cg-wrap square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 80%, rgba(20, 85, 30, .3) 80%);
+}
+.cg-wrap square.oc.move-dest:hover { background: rgba(20, 85, 30, .4); }
+.cg-wrap square.current-premove { background-color: rgba(20, 85, 30, .5); }
+.cg-wrap square.check {
+  background: radial-gradient(ellipse at center, rgba(255, 0, 0, 1) 0%, rgba(231, 0, 0, 1) 25%, rgba(169, 0, 0, 0) 89%, rgba(158, 0, 0, 0) 100%);
+}
+.cg-wrap square.selected { background-color: rgba(20, 85, 30, .5); }
+/* координаты внутри доски, как на chess.com */
+.cg-wrap coords {
+  opacity: 1;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: inherit;
+}
+.cg-wrap coords.ranks { left: 0; top: 0; }
+.cg-wrap coords.files { left: 0; bottom: 0; width: 100%; height: 12.5%; }
+/* цвет координаты = цвет соседней клетки: на светлой тёмно-зелёный, на тёмной кремовый */
+.cg-wrap coords coord { color: #ebecd0; }
+.cg-wrap coords coord:nth-child(even) { color: #739552; }
+.cg-wrap.orientation-black coords coord { color: #739552; }
+.cg-wrap.orientation-black coords coord:nth-child(even) { color: #ebecd0; }
+.cg-wrap coords.ranks coord { transform: none; padding: 2px 0 0 3px; }
+.cg-wrap coords.files coord { text-align: right; padding: 0 3px 2px 0; }
+
+/* ----------------------------------------------------------- side */
+.side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.panel { background: var(--bg); border-radius: var(--radius); padding: 12px; }
+.panel-title {
+  font-size: 13px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px;
+}
+
+/* панель может сжиматься при маленькой высоте окна, иначе она выдавливает список ходов за край */
+.coach-panel { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.coach-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex: 0 0 auto; }
+.coach-avatar {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: linear-gradient(145deg, #8fc456, #5f8c35);
+  color: #1d2a12; display: grid; place-items: center; font-size: 22px;
+}
+.coach-name { font-weight: 700; }
+.coach-sub { font-size: 12px; color: var(--muted); }
+
+.chat {
+  flex: 1 1 auto;
+  height: 232px;          /* как .play-controller-messages у chess.com */
+  max-height: 232px;
+  min-height: 72px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+.chat-row { display: flex; align-items: flex-start; flex: 0 0 auto; min-width: 0; }
+.chat-avatar { width: 64px; height: 64px; flex: 0 0 64px; object-fit: contain; }
+.msg-wrap { position: relative; flex: 1; min-width: 0; margin-left: -4px; }
+.msg-tip { position: absolute; left: -14px; top: 12px; width: 15px; height: 22px; pointer-events: none; }
+.msg-tip path { fill: var(--gray-200); }
+.msg {
+  background: var(--gray-200); color: var(--bg);
+  border-radius: 10px; padding: 10px 14px;
+  font-size: 14px; line-height: 1.45;
+  /* длинные слова/токены без пробелов переносятся внутри пузыря, а не вылезают за него */
+  overflow-wrap: anywhere;
+}
+.msg .tag {
+  font-size: 11px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .5px; display: block; margin-bottom: 4px; color: #6b6763;
+}
+.msg .src { display: block; margin-top: 6px; font-size: 11px; color: #8b8987; }
+.msg.brilliant .tag { color: #109888; }
+.msg.great .tag { color: #4a6f96; }
+.msg.best .tag, .msg.excellent .tag, .msg.good .tag { color: #4f7a28; }
+.msg.inaccuracy .tag { color: #a8760b; }
+.msg.mistake .tag { color: #b5561d; }
+.msg.blunder .tag, .msg.miss .tag { color: #bd3424; }
+.msg.thinking { color: #6b6763; font-style: italic; }
+
+/* min-height: 0 у панели и flex: 1 у списка — иначе на длинной партии
+   список растёт за пределы экрана вместо внутреннего скролла;
+   заголовок, дебют и график не сжимаются (flex: 0 0 auto ниже) */
+.moves-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.moves-panel .panel-title, .moves-panel .opening-name, .moves-panel .chart { flex: 0 0 auto; }
+.moves {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; scrollbar-gutter: stable;
+  font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted);
+}
+.mrow {
+  /* minmax(0, …): колонка хода не шире своей половины строки при длинном SAN */
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr); gap: 4px;
+  padding: 3px 6px; border-radius: 4px; font-size: 13px;
+}
+.mrow:nth-child(odd) { background: rgba(255, 255, 255, .03); }
+.mnum { color: var(--muted); white-space: nowrap; }
+.mv { display: flex; gap: 5px; align-items: center; cursor: pointer; border-radius: 3px; padding: 0 3px; min-width: 0; overflow: hidden; }
+.mv .san { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv .ic { flex: 0 0 auto; }
+.mv:hover { background: rgba(255, 255, 255, .08); }
+.mv.active { background: rgba(255, 255, 255, .14); }
+.mv .ic { font-size: 11px; font-weight: 700; }
+/* цвета как на chess.com */
+.mv.brilliant .ic, .mv.brilliant .san { color: #26c2a3; }
+.mv.great .ic, .mv.great .san { color: #5b8bb8; }
+.mv.best .ic { color: var(--green); }
+.mv.excellent .ic { color: #96bc4b; }
+.mv.good .ic { color: #96af8b; }
+.mv.book .ic { color: #a88865; }
+.mv.inaccuracy .ic, .mv.inaccuracy .san { color: #f0c15c; }
+.mv.mistake .ic, .mv.mistake .san { color: #e6912b; }
+.mv.blunder .ic, .mv.blunder .san, .mv.miss .ic, .mv.miss .san { color: #e0533f; }
+
+.mat { font-size: 13px; font-weight: 700; color: var(--muted); flex: 0 0 auto; }
+
+/* ----------------------------------------------------------- ask bar */
+.askbar { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; flex: 0 0 auto; }
+.ask-row { display: flex; gap: 6px; }
+.ask-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ask-chips button {
+  background: rgba(255, 255, 255, .06); color: var(--text);
+  border: none; border-radius: 999px; padding: 4px 10px;
+  font-size: 12px; cursor: pointer; font-family: inherit;
+}
+.ask-chips button:hover { background: rgba(255, 255, 255, .12); }
+.askbar input {
+  flex: 1; min-width: 0; background: var(--bg-2); color: var(--text);
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: var(--radius); padding: 9px 10px;
+  font-size: 13px; font-family: inherit; outline: none;
+}
+.askbar input:focus { border-color: var(--green); }
+.askbar .btn { padding: 8px 13px; }
+.msg.user { border-left-color: #6b8ccc; background: #34373d; align-self: flex-end; max-width: 88%; }
+.msg .tag.ask { color: #9db4e6; }
+
+/* ------------------------------------------------------- material & chart */
+.captured { display: flex; align-items: center; gap: 1px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.captured img { width: 18px; height: 18px; opacity: .9; flex: 0 0 auto; }
+.chart {
+  width: 100%; height: 34px; display: block; margin-bottom: 6px;
+  background: rgba(0, 0, 0, .16); border-radius: 4px;
+}
+/* пустые график и название дебюта не занимают место в начале партии */
+.chart:empty, .opening-name:empty { display: none; }
+.opening-name {
+  font-size: 12px; color: var(--muted); margin: -2px 0 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------- history view */
+.history-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: rgba(255, 255, 255, .05); border-radius: var(--radius);
+  margin: 8px 0 0 calc(var(--eval-w) + var(--eval-gap)); padding: 7px 10px; font-size: 13px; color: var(--text);
+  flex: 0 0 auto;
+}
+.history-bar span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-bar[hidden] { display: none; }
+.history-bar .btn { padding: 5px 10px; font-size: 12px; }
+
+/* -------------------------------------------------- review progress */
+/* Полоса едет только transform: scaleX (композитор, без layout):
+   https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/transform */
+.review-progress {
+  background: rgba(255, 255, 255, .05); border-radius: var(--radius);
+  margin: 8px 0 0 calc(var(--eval-w) + var(--eval-gap)); padding: 7px 10px;
+  font-size: 13px; color: var(--text); flex: 0 0 auto; min-width: 0;
+}
+.review-progress[hidden] { display: none; }
+.review-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+#review-progress-label {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.review-progress-head .btn { padding: 5px 10px; font-size: 12px; flex: 0 0 auto; }
+.review-progress-track {
+  height: 8px; border-radius: 999px; overflow: hidden;
+  background: rgba(255, 255, 255, .12);
+}
+.review-progress-fill {
+  height: 100%; width: 100%;
+  background: var(--green);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .25s ease;
+  will-change: transform;
+}
+/* reduced-motion: полоса обновляется рывками, без плавной анимации */
+@media (prefers-reduced-motion: reduce) {
+  .review-progress-fill { transition: none; }
+}
+
+/* ----------------------------------------------------------- modal */
+/* flex + margin:auto у модалки: высокая модалка (все уровни открыты)
+   прокручивается внутри оверлея, а не обрезается по верхнему краю */
+.overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .55);
+  display: flex; overflow-y: auto; overscroll-behavior: contain; padding: 16px; z-index: 40;
+}
+.overlay[hidden] { display: none; }
+.modal {
+  width: min(440px, 100%); margin: auto;
+  max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); border-radius: var(--radius); padding: 0 0 16px;
+}
+.modal.coach-lobby { display: flex; flex-direction: column; }
+.modal.coach-lobby > * { flex: 0 0 auto; }
+.lobby-title {
+  text-align: center; font-size: 16px; font-weight: 700; color: #fff;
+  padding: 14px 0; border-bottom: 1px solid rgba(255, 255, 255, .08); margin-bottom: 14px;
+}
+.lobby-head {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 0 16px 6px;
+}
+.coach-img { width: 84px; height: 84px; object-fit: contain; flex: 0 0 84px; }
+.coach-img.small { width: 40px; height: 40px; flex: 0 0 40px; }
+.bubble {
+  background: var(--gray-200); color: var(--bg);
+  border-radius: 10px; padding: 10px 12px;
+  font-size: 13px; line-height: 1.45;
+  position: relative; margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.bubble::before {
+  content: ""; position: absolute; left: -7px; top: 14px;
+  border: 7px solid transparent; border-right-color: var(--gray-200); border-left: 0;
+}
+.lobby-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px 6px; font-size: 13px; color: var(--text);
+}
+.lobby-label { font-weight: 700; color: var(--text-strong); }
+.side-seg { display: flex; gap: 6px; margin-left: auto; }
+.side-seg button {
+  width: 34px; height: 34px; padding: 0;
+  background: #3a3936; border: 1px solid transparent; border-radius: var(--radius);
+  display: grid; place-items: center; cursor: pointer;
+}
+.side-seg button img { width: 24px; height: 24px; }
+.side-seg button.active { border-color: var(--green); background: rgba(129, 182, 76, .15); }
+.skill-cards { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 4px; }
+.skill-cards button {
+  display: flex; flex-direction: column; gap: 3px; text-align: left;
+  background: rgba(255, 255, 255, .05); color: var(--text);
+  border: 1px solid transparent; border-radius: var(--radius);
+  padding: 10px 12px; cursor: pointer; font-family: inherit;
+}
+.skill-cards button b { font-size: 14px; color: #fff; }
+.skill-cards button span { font-size: 12px; color: var(--muted); }
+.skill-cards button:hover { background: rgba(255, 255, 255, .09); }
+.skill-cards button.active { border-color: var(--green); }
+.levels-toggle {
+  margin: 6px 16px 0; background: none; border: none; color: var(--muted);
+  font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.levels-toggle:hover { color: var(--text); }
+.levels { display: flex; flex-direction: column; gap: 4px; padding: 8px 16px 0; max-height: 190px; overflow-y: auto; }
+.levels[hidden] { display: none; }
+.seg { display: flex; background: rgba(0, 0, 0, .2); border-radius: var(--radius); padding: 3px; }
+.seg button {
+  flex: 1; background: transparent; border: none; color: var(--muted);
+  padding: 8px; border-radius: 4px; cursor: pointer; font-weight: 600; font-family: inherit;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.seg button img { width: 22px; height: 22px; }
+.seg button.active { background: rgba(255, 255, 255, .1); color: var(--text-strong); }
+.levels button {
+  display: flex; justify-content: space-between; align-items: center;
+  background: rgba(255, 255, 255, .05); color: var(--text); border: 1px solid transparent;
+  border-radius: 6px; padding: 8px 12px; font-size: 14px; font-family: inherit;
+  cursor: pointer; text-align: left;
+}
+.levels button:hover { background: rgba(255, 255, 255, .1); }
+.levels button.active { border-color: var(--green); background: rgba(129, 182, 76, .18); }
+.levels button span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.field { margin-bottom: 14px; }
+.field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.checkbox { padding: 12px 16px 0; }
+.checkbox label { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding: 0 16px; }
+.btn.big { flex: 1; padding: 12px; font-size: 15px; }
+
+/* ----------------------------------------------------------- тренажёр */
+/* Полоса тренажёра повторяет приём #review-progress (трек на scaleX,
+   без layout-анимаций), но со своими id/классами внутри модалки. */
+.drill-overlay { z-index: 50; }
+.drill-overlay [hidden] { display: none !important; }
+.modal.drill-modal { width: min(540px, 100%); padding-bottom: 16px; }
+.drill-overlay:not([hidden]) .modal.drill-modal { animation: cc-modal-in .25s ease both; }
+.drill-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+.drill-title { font-size: 17px; font-weight: 700; color: var(--text-strong); }
+.drill-close { flex: 0 0 auto; font-size: 18px; line-height: 1; padding: 7px 11px; }
+.drill-plan {
+  padding: 12px 16px 0; font-size: 14px; line-height: 1.45;
+  font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere;
+}
+.drill-meta { padding: 6px 16px 0; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.drill-phrase {
+  margin: 10px 16px 0; padding: 9px 12px; border-radius: var(--radius);
+  background: rgba(255, 255, 255, .06); font-size: 13px; line-height: 1.45;
+  color: var(--text); overflow-wrap: anywhere;
+}
+.drill-progress { margin: 12px 16px 0; font-size: 13px; color: var(--text); }
+.drill-progress-label { font-variant-numeric: tabular-nums; }
+.drill-progress-track {
+  height: 8px; border-radius: 999px; overflow: hidden; margin-top: 6px;
+  background: rgba(255, 255, 255, .12);
+}
+.drill-progress-fill {
+  height: 100%; width: 100%; background: var(--green);
+  transform: scaleX(0); transform-origin: left center;
+  transition: transform .25s ease; will-change: transform;
+}
+.drill-board-wrap {
+  position: relative; width: min(440px, calc(100% - 32px)); margin: 14px auto 0;
+}
+.board.drill-board { width: 100%; }
+.drill-hint {
+  padding: 8px 16px 0; text-align: center; font-size: 13px; color: var(--muted);
+}
+.drill-result {
+  margin: 12px 16px 0; padding: 10px 12px; border-radius: var(--radius);
+  border-left: 4px solid var(--gray-600); background: rgba(255, 255, 255, .05);
+  font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere;
+}
+.drill-result.correct { border-left-color: var(--green); background: rgba(129, 182, 76, .16); }
+.drill-result.wrong { border-left-color: var(--red); background: rgba(250, 65, 45, .13); }
+.drill-result-title { font-weight: 700; color: var(--text-strong); margin-bottom: 4px; }
+.drill-result.correct .drill-result-title { color: #b9dd8f; }
+.drill-result.wrong .drill-result-title { color: #ffab9e; }
+.drill-result-text { overflow-wrap: anywhere; }
+.drill-empty, .drill-summary { padding: 20px 16px 4px; text-align: center; }
+.drill-empty p, .drill-summary p { font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.drill-summary h3 { font-size: 18px; color: var(--text-strong); margin-bottom: 8px; }
+.drill-error {
+  margin: 12px 16px 0; padding: 9px 12px; border-radius: var(--radius);
+  background: rgba(250, 65, 45, .13); color: #ffd9d3; font-size: 13px; overflow-wrap: anywhere;
+}
+.drill-actions { margin-top: 14px; flex-wrap: wrap; }
+.drill-promo {
+  position: absolute; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .45); border-radius: 4px;
+}
+.drill-promo-panel {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px;
+  background: var(--bg); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+}
+.drill-promo-choices { display: flex; gap: 6px; }
+.drill-promo-choices button {
+  width: 52px; height: 52px; padding: 0; border: none; border-radius: 6px;
+  background-color: var(--gray-700); background-size: 88%; background-repeat: no-repeat;
+  background-position: center; cursor: pointer; flex: 0 0 auto;
+}
+.drill-promo-choices button:hover { background-color: var(--green-400); }
+.drill-promo .cancel {
+  background: none; border: none; color: var(--muted); font-size: 12px;
+  cursor: pointer; font-family: inherit; padding: 2px;
+}
+.drill-promo .cancel:hover { color: var(--text-strong); }
+
+/* -------------------------------------------------------------- уроки */
+.lessons-overlay { z-index: 50; }
+.lessons-overlay [hidden] { display: none !important; }
+.modal.drill-modal.lessons-modal { padding-bottom: 8px; }
+.lessons-motifs {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 16px 0;
+}
+.lessons-motif {
+  background: rgba(255, 255, 255, .06); border: 1px solid transparent;
+  color: var(--text); border-radius: 999px; padding: 5px 10px;
+  font-size: 12px; font-weight: 600; font-family: inherit; cursor: pointer;
+  transition: background .12s, border-color .12s;
+}
+.lessons-motif span { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.lessons-motif:hover { background: rgba(255, 255, 255, .12); }
+.lessons-motif.active { border-color: var(--green); background: rgba(129, 182, 76, .18); color: var(--text-strong); }
+.lessons-modal .drill-plan { padding-top: 8px; }
+.lessons-modal .drill-progress { margin-top: 8px; }
+.lessons-modal .drill-board-wrap { width: min(330px, calc(100% - 32px)); margin-top: 10px; }
+.lessons-modal .drill-hint { padding-top: 6px; }
+.lessons-modal .drill-result { margin-top: 8px; padding: 8px 10px; }
+.lessons-modal .drill-actions { margin-top: 8px; }
+.lessons-hint-row { display: flex; justify-content: center; margin-top: 6px; }
+.lessons-hint-row .btn { padding: 6px 12px; font-size: 12px; }
+.lessons-hint {
+  margin: 8px 16px 0; padding: 8px 12px; border-radius: var(--radius);
+  background: rgba(255, 255, 255, .05); font-size: 13px; line-height: 1.45;
+  color: var(--text); overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------- импорт PGN */
+.import-overlay { z-index: 50; }
+.import-overlay [hidden] { display: none !important; }
+.modal.drill-modal.import-modal { width: min(560px, 100%); }
+.import-body {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 0;
+}
+.import-row { display: flex; align-items: center; gap: 8px; }
+.import-file-input {
+  flex: 1; min-width: 0; color: var(--muted); font-size: 12px; font-family: inherit;
+}
+.import-file-input::file-selector-button {
+  margin-right: 8px; padding: 6px 10px; border: none; border-radius: var(--radius);
+  background: var(--gray-700); color: var(--text-strong); font: inherit;
+  font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.import-file-input::file-selector-button:hover { background: #5a5755; }
+.import-example-btn { padding: 6px 10px; font-size: 12px; flex: 0 0 auto; }
+.import-textarea {
+  width: 100%; min-height: 150px; resize: vertical;
+  background: rgba(0, 0, 0, .25); color: var(--text-strong);
+  border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--radius);
+  padding: 10px 12px; font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+}
+.import-textarea:focus-visible { outline: 2px solid var(--aqua); outline-offset: 1px; }
+.import-side { margin: 0; }
+.import-side button { padding: 8px; font-size: 13px; }
+@media (max-width: 640px) {
+  .lessons-motif { padding: 6px 10px; }
+  .topbar { gap: 8px; }
+  .brand { font-size: 15px; flex: 0 0 auto; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+  .top-actions .btn { padding: 7px 9px; font-size: 12px; }
+  .drill-promo-choices button { width: 44px; height: 44px; }
+}
+
+/* ----------------------------------------------------------- promotion */
+.promo {
+  position: absolute; inset: 0; background: rgba(0, 0, 0, .35);
+  z-index: 20;
+}
+.promo[hidden] { display: none; }
+.promo-inner {
+  position: absolute; width: 12.5%;
+  display: flex; flex-direction: column;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .5);
+}
+.promo-inner.top { top: 0; }
+.promo-inner.bottom { bottom: 0; flex-direction: column-reverse; }
+.promo .choices { display: flex; flex-direction: column; background: var(--bg); flex: 0 0 auto; }
+/* верхняя панель: ферзь на клетке превращения, «Отмена» дальше внутрь доски;
+   нижняя — зеркально: column-reverse у панели ставит «Отмену» над фигурами */
+.promo-inner.top .choices { border-radius: 0; }
+.promo-inner.bottom .choices { border-radius: 0; flex-direction: column-reverse; }
+.promo .choices button {
+  width: 100%; aspect-ratio: 1; background-size: 88%; background-repeat: no-repeat;
+  background-position: center; background-color: var(--gray-700);
+  border: none; cursor: pointer; flex: 0 0 auto;
+}
+.promo .choices button:hover { background-color: var(--green-400); }
+.promo .choices button:focus-visible { outline-offset: -3px; outline-color: #fff; }
+.promo .cancel {
+  width: 100%; background: rgba(38, 36, 33, .92); color: var(--text);
+  font-size: 11px; font-weight: 600; height: 26px; border: none; cursor: pointer; font-family: inherit;
+  flex: 0 0 auto;
+}
+.promo-inner.top .cancel { border-radius: 0 0 6px 6px; }
+.promo-inner.bottom .cancel { border-radius: 6px 6px 0 0; }
+
+/* ----------------------------------------------------------- result */
+.result-layer {
+  position: absolute; inset: 0; background: rgba(0, 0, 0, .55);
+  z-index: 20; display: grid; place-items: center;
+}
+.result-layer[hidden] { display: none; }
+.result-layer .box {
+  background: var(--bg); padding: 22px 28px; border-radius: 10px;
+  text-align: center; box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  /* на узкой доске коробка не шире слоя результата и не вылезает за доску */
+  max-width: calc(100% - 24px); box-sizing: border-box;
+}
+.result-layer h3 { font-size: 22px; margin-bottom: 8px; color: var(--text-strong); }
+.result-stats { color: var(--muted); font-size: 13px; margin-bottom: 14px; overflow-wrap: anywhere; }
+.result-actions { display: flex; gap: 8px; justify-content: center; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #4a4844; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #66635f; }
+
+/* ---------------------------------------------------- маленькие окна */
+/* узкое окно (в т.ч. страница под зумом браузера): боковая панель уже,
+   доска занимает остаток ширины вместо прежнего фиксированного вычитания */
+@media (max-width: 900px) {
+  .app {
+    --board-vw-sub: 430px;
+    grid-template-columns: minmax(300px, 1fr) 340px;
+    gap: 16px;
+    padding: 14px 16px;
+  }
+}
+/* очень узкое окно: колонки складываются в одну, страница прокручивается
+   внутри .app вместо обрезанных панелей */
+@media (max-width: 720px) {
+  /* блочная раскладка: колонки идут одна под другой естественной высоты
+     и страница прокручивается внутри .app (grid-строки auto при фиксированной
+     высоте контейнера сжимали колонку доски ниже её содержимого) */
+  .app {
+    --board-vw-sub: 76px;
+    --board-vh-sub: 150px;
+    --board-min: 230px;
+    display: block;
+    padding: 12px;
+    overflow-y: auto;
+  }
+  .board-col { margin: 0 auto 14px; }
+  .side { min-height: 0; }
+  .coach-panel { flex: none; }
+  .chat { height: 190px; max-height: 190px; }
+  .moves-panel { flex: none; height: 260px; min-height: 180px; }
+  .topbar { padding: 0 12px; }
+  .brand { font-size: 17px; }
+  .top-actions .btn { padding: 8px 10px; }
+}
+/* низкая высота окна: чат уступает место списку ходов, а не выдавливает его */
+@media (max-height: 640px) {
+  .chat { height: 150px; min-height: 64px; }
+  .playerbar { min-height: 40px; }
+}
+
+/* ---------------------------------------------------------- анимации */
+/* Новые анимации анимируют только transform/opacity (композитор, без
+   layout/paint): https://web.dev/articles/animations-guide
+   Исключения — уже существовавший transition height у шкалы оценки (.35s,
+   не трогаем) и stroke-dashoffset у графика (сама суть draw-on эффекта).
+   will-change ставим только на короткоживущие/непрерывные эффекты. */
+.board .cg-shapes { opacity: 0; transition: opacity .25s ease; }
+.board.cc-arrows-on .cg-shapes { opacity: .6; }
+
+.cg-wrap square.check {
+  animation: cc-check-pulse .3s ease-in-out 2;
+  will-change: opacity;
+}
+@keyframes cc-check-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .5; }
+}
+
+.mv .ic.cc-pop { animation: cc-pop-in .18s ease both; }
+.msg .tag.cc-pop { animation: cc-pop-in .18s ease both; transform-origin: left center; }
+@keyframes cc-pop-in {
+  from { transform: scale(.6); opacity: .4; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.chat-row, .msg.user { animation: cc-msg-in .18s ease both; }
+@keyframes cc-msg-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.captured img.cc-new { animation: cc-fade-in .22s ease both; }
+@keyframes cc-fade-in {
+  from { opacity: 0; }
+  to { opacity: .9; }
+}
+
+.cc-typing { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+.cc-typing i {
+  width: 5px; height: 5px; border-radius: 50%; background: #8b8987;
+  display: block;
+  animation: cc-typing-dot 1.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.cc-typing i:nth-child(2) { animation-delay: .15s; }
+.cc-typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes cc-typing-dot {
+  0%, 60%, 100% { opacity: .25; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+.chart .cc-chart-line.cc-draw { transition: stroke-dashoffset .4s ease; }
+
+.overlay { transition: opacity .25s ease; }
+.overlay.cc-leaving { opacity: 0; pointer-events: none; }
+.overlay:not([hidden]) .modal.coach-lobby { animation: cc-modal-in .25s ease both; }
+@keyframes cc-modal-in {
+  from { opacity: 0; transform: translateY(10px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.app.cc-enter { animation: cc-enter .25s ease both; }
+@keyframes cc-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.skill-cards button, .levels button, .side-seg button, .ask-chips button {
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.skill-cards button:hover, .levels button:hover { transform: translateY(-1px); }
+.side-seg button:hover { transform: translateY(-1px); }
+
+#btn-sound { display: inline-flex; align-items: center; justify-content: center; }
+#btn-sound .icon-off { display: none; }
+#btn-sound[aria-pressed="true"] .icon-on { display: none; }
+#btn-sound[aria-pressed="true"] .icon-off { display: block; }
+
+/* Уважение к настройке ОС: WCAG SC 2.3.3 (Animation from Interactions, AAA)
+   и техника C39 — https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html
+   https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ------------------------------------------------ фигуры ------------------
+   По умолчанию — свободный набор cburnett (web/pieces/*.svg, GPLv2+/CC BY-SA):
+   он есть в репозитории, поэтому чистый клон сразу играется.
+   Если рядом лежат фигуры Chess.com (web/pieces/chesscom/*.webp, они в
+   .gitignore из-за копирайта), app.js снимает с body класс pieces-free —
+   и включается вид как на Chess.com. Правила фигур живут здесь, а не в
+   web/vendor/chessground.base.css: vendor-файл должен оставаться как у upstream. */
+.cg-wrap piece.pawn.white { background-image: url(pieces/wP.svg); }
+.cg-wrap piece.knight.white { background-image: url(pieces/wN.svg); }
+.cg-wrap piece.bishop.white { background-image: url(pieces/wB.svg); }
+.cg-wrap piece.rook.white { background-image: url(pieces/wR.svg); }
+.cg-wrap piece.queen.white { background-image: url(pieces/wQ.svg); }
+.cg-wrap piece.king.white { background-image: url(pieces/wK.svg); }
+.cg-wrap piece.pawn.black { background-image: url(pieces/bP.svg); }
+.cg-wrap piece.knight.black { background-image: url(pieces/bN.svg); }
+.cg-wrap piece.bishop.black { background-image: url(pieces/bB.svg); }
+.cg-wrap piece.rook.black { background-image: url(pieces/bR.svg); }
+.cg-wrap piece.queen.black { background-image: url(pieces/bQ.svg); }
+.cg-wrap piece.king.black { background-image: url(pieces/bK.svg); }
+
+body:not(.pieces-free) .cg-wrap piece.pawn.white { background-image: url(pieces/chesscom/wP.webp); }
+body:not(.pieces-free) .cg-wrap piece.knight.white { background-image: url(pieces/chesscom/wN.webp); }
+body:not(.pieces-free) .cg-wrap piece.bishop.white { background-image: url(pieces/chesscom/wB.webp); }
+body:not(.pieces-free) .cg-wrap piece.rook.white { background-image: url(pieces/chesscom/wR.webp); }
+body:not(.pieces-free) .cg-wrap piece.queen.white { background-image: url(pieces/chesscom/wQ.webp); }
+body:not(.pieces-free) .cg-wrap piece.king.white { background-image: url(pieces/chesscom/wK.webp); }
+body:not(.pieces-free) .cg-wrap piece.pawn.black { background-image: url(pieces/chesscom/bP.webp); }
+body:not(.pieces-free) .cg-wrap piece.knight.black { background-image: url(pieces/chesscom/bN.webp); }
+body:not(.pieces-free) .cg-wrap piece.bishop.black { background-image: url(pieces/chesscom/bB.webp); }
+body:not(.pieces-free) .cg-wrap piece.rook.black { background-image: url(pieces/chesscom/bR.webp); }
+body:not(.pieces-free) .cg-wrap piece.queen.black { background-image: url(pieces/chesscom/bQ.webp); }
+body:not(.pieces-free) .cg-wrap piece.king.black { background-image: url(pieces/chesscom/bK.webp); }

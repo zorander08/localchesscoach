@@ -119,6 +119,28 @@ def test_openings_book():
     assert "Ruy Lopez" in op["name"]
 
 
+def test_openings_book_missing_or_broken_is_safe(tmp_path, monkeypatch):
+    """Без базы (чистый клон/битый файл) lookup возвращает None, а не падает."""
+    import json
+
+    from coach import openings
+
+    monkeypatch.setattr(openings, "_cache", None)
+    monkeypatch.setattr(openings, "_DATA", tmp_path / "нет-такого.json")
+    assert openings.lookup(chess.Board()) is None
+
+    broken = tmp_path / "openings.json"
+    broken.write_text("{это не json", encoding="utf-8")
+    monkeypatch.setattr(openings, "_cache", None)
+    monkeypatch.setattr(openings, "_DATA", broken)
+    assert openings.lookup(chess.Board()) is None
+
+    # не-словарь в файле тоже не должен ломать lookup
+    broken.write_text(json.dumps(["не", "словарь"]), encoding="utf-8")
+    monkeypatch.setattr(openings, "_cache", None)
+    assert openings.lookup(chess.Board()) is None
+
+
 def test_back_rank_weakness():
     # король g1 заперт своими фигурами, ладья e8 простреливает первую горизонталь
     trapped = chess.Board("k3r3/8/8/8/8/8/5PPP/5BKR w - - 0 1")

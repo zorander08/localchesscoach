@@ -113,13 +113,24 @@ def test_api_pgn_loads_imported_game_and_side(monkeypatch):
     assert out["pgn_headers"]["Result"] == "1-0"
 
 
-def test_api_pgn_bad_input_returns_400(monkeypatch):
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "   \n  ",
+        "совсем не pgn",
+        "1. e4 e5 2. Ke3",  # нелегальный ход
+        '[Event "x"]\n\n1-0',  # заголовки без ходов
+    ],
+)
+def test_api_pgn_bad_input_returns_400(monkeypatch, bad):
     fake = _FakeSession()
     monkeypatch.setattr(web, "SESSION", fake)
     with pytest.raises(HTTPException) as err:
-        web.api_pgn(web.PgnIn(pgn="1. e4 e5 2. Ke3", side="white"))
+        web.api_pgn(web.PgnIn(pgn=bad, side="white"))
     assert err.value.status_code == 400
-    assert "PGN" in err.value.detail
+    assert err.value.detail
     # отклонённый импорт не должен трогать текущую партию
     assert fake.imported is False
     assert fake.history == []
+    assert fake.board.fen() == chess.Board().fen()

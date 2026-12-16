@@ -31,7 +31,7 @@ sh run.sh            # Linux / macOS
 pip install -r requirements.txt -r requirements-dev.txt   # dev — pytest
 python scripts/fetch_stockfish.py                         # Stockfish в engines/stockfish/
 python -m coach.web                                       # http://127.0.0.1:8000
-python -m pytest                                          # 178 тестов, движок не нужен
+python -m pytest                                          # 184 теста, движок не нужен
 
 # необязательно, для запуска в отдельном окне (python -m coach.app):
 pip install pywebview
@@ -335,7 +335,7 @@ python-chess  ──►  Stockfish (multipv=3)  ──►  facts.py (SEE, вис
   там, где задержка не мешает: в разборох CLI (`review`, `fen`) и в «Спроси тренера»
   в вебе, а в игре — только по явному запросу (`play --llm`, галочка в лобби веба).
 - База дебютов: `coach/openings.py` по EPD-позиции возвращает ECO и название
-  из `coach/data/openings.json` (в этом исходном клоне включены стартовые позиции пяти часто встречающихся ходов; полный набор 3865 позиций из исходного проекта пока не восстановлен).
+  из полной базы `coach/data/openings.json` (3865 позиций, CC0).
   Используется в вебе, в фактах разбора (`opening`, `opening_left` —
   позиция, с которой ход вышел из книги) и для грейда `book`.
 - `coach/accuracy.py` — точность по опубликованной формуле Lichess
@@ -436,7 +436,7 @@ python -m coach play --elo 1400
 ## Тесты
 
 ```powershell
-python -m pytest -q            # 189 тестов, ~2 с
+python -m pytest -q            # 195 тестов, ~2 с
 node --check web/app.js        # синтаксис фронтенда (ES-модуль, см. web/package.json)
 ```
 

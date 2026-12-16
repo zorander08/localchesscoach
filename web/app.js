@@ -3057,6 +3057,9 @@ let puzzleFen = null;
 let puzzleLegal = [];
 let puzzleReturnFocus = null;
 let puzzleSolved = 0;
+try { puzzleSolved = Number(sessionStorage.getItem("coach-puzzles-solved") || 0); } catch (e) {}
+let puzzleBusy = false;
+let puzzleInertElements = [];
 const puzzleOverlay = $("puzzles-overlay");
 const puzzleStatus = $("puzzles-status");
 function puzzleBoard(fen) {
@@ -3076,7 +3079,6 @@ function puzzleBoard(fen) {
     premovable: { enabled: false },
     draggable: { enabled: true },
     drawable: { enabled: false },
-    assets: { baseUrl: "pieces/" },
   };
   if (puzzleCg) puzzleCg.set(opts);
   else puzzleCg = Chessground($("puzzles-board"), opts);
@@ -3091,18 +3093,28 @@ function puzzlePromotion(from, moves) {
     button.textContent = label; button.addEventListener("click", () => { promo.hidden = true; puzzleSubmit(move); });
     promo.append(button);
   }
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "btn"; cancel.textContent = "Отмена";
+  cancel.addEventListener("click", () => { promo.hidden = true; puzzleBoard(puzzleFen); });
+  promo.append(cancel);
   promo.hidden = false; promo.querySelector("button")?.focus();
 }
 async function puzzleSubmit(uci) {
-  if (!puzzleToken || !puzzleLegal.includes(uci)) return;
-  puzzleToken = puzzleToken;
+  if (!puzzleToken || puzzleBusy || !puzzleLegal.includes(uci)) return;
+  puzzleBusy = true;
   try {
     const result = await api("/api/puzzles/answer", { token: puzzleToken, uci });
     if (!result.correct) { puzzleStatus.textContent = "Неверно. Попробуй другой ход."; puzzleBoard(puzzleFen); return; }
-    if (result.complete) { puzzleToken = null; puzzleSolved += 1; $("puzzles-progress").textContent = `Решено: ${puzzleSolved}`; puzzleStatus.textContent = "Верно. Задача решена! Нажми «Следующая»."; return; }
+    if (result.complete) {
+      puzzleToken = null; puzzleSolved += 1;
+      try { sessionStorage.setItem("coach-puzzles-solved", String(puzzleSolved)); } catch (e) {}
+      $("puzzles-progress").textContent = `Решено: ${puzzleSolved}`;
+      puzzleStatus.textContent = "Верно. Задача решена! Нажми «Следующая»."; return;
+    }
     puzzleStatus.textContent = result.reply ? `Верно. Ответ соперника: ${result.reply}. Продолжай.` : "Верно. Продолжай решение.";
     puzzleBoard(result.fen);
   } catch (error) { puzzleStatus.textContent = error.message; }
+  finally { puzzleBusy = false; }
 }
 async function puzzleNext() {
   puzzleToken = null; puzzleStatus.textContent = "Подбираю задачу…";
@@ -3123,12 +3135,15 @@ async function puzzleNext() {
 function openPuzzles() {
   puzzleReturnFocus = document.activeElement;
   puzzleOverlay.hidden = false;
-  for (const el of document.body.children) if (el !== puzzleOverlay && el instanceof HTMLElement) el.setAttribute("inert", "");
+  puzzleInertElements = [...document.body.children].filter((el) => el !== puzzleOverlay && el instanceof HTMLElement && !el.hasAttribute("inert"));
+  for (const el of puzzleInertElements) el.setAttribute("inert", "");
+  $("puzzles-progress").textContent = `Решено: ${puzzleSolved}`;
   $("puzzles-close").focus(); puzzleNext();
 }
 function closePuzzles() {
   puzzleOverlay.hidden = true; puzzleToken = null;
-  for (const el of document.body.children) el.removeAttribute?.("inert");
+  for (const el of puzzleInertElements) el.removeAttribute("inert");
+  puzzleInertElements = [];
   puzzleReturnFocus?.focus?.();
 }
 $("btn-puzzles")?.addEventListener("click", openPuzzles);
@@ -3142,7 +3157,8 @@ document.addEventListener("keydown", (event) => {
     const focusable = [...$("puzzles-modal").querySelectorAll("button:not([disabled]), [href], input, textarea, select")];
     if (!focusable.length) return;
     const first = focusable[0], last = focusable.at(-1);
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    if (!$("puzzles-modal").contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+    else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 });

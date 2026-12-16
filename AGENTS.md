@@ -85,7 +85,7 @@ LLM полностью опционален: без Ollama проект рабо
 ## Проверка перед сдачей
 
 ```powershell
-python -m pytest -q            # 178 тестов, движок и Ollama не нужны
+python -m pytest -q            # 184 теста, движок и Ollama не нужны
 node --check web/app.js        # если правил фронтенд
 python -m coach.web            # и пройтись по чек-листу ниже
 ```

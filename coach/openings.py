@@ -15,14 +15,21 @@ _cache: dict[str, list[str]] | None = None
 
 
 def _book() -> dict[str, list[str]]:
+    """Ленивая загрузка базы; отсутствующий или битый файл = пустая книга.
+
+    База дебютов улучшает разбор (название дебюта, грейд ``book``, фазы
+    точности), но не обязательна для игры и тестов: без неё
+    ``lookup`` просто возвращает None. Иначе первый же вызов рушил бы
+    ``/api/state`` в чистом клоне или с испорченным файлом.
+    """
     global _cache
     if _cache is None:
-        if not _DATA.is_file():
-            # Отсутствие опциональной книги не должно ломать создание партии.
-            _cache = {}
-        else:
+        try:
             with open(_DATA, encoding="utf-8") as f:
-                _cache = json.load(f)
+                loaded = json.load(f)
+            _cache = loaded if isinstance(loaded, dict) else {}
+        except (OSError, ValueError):
+            _cache = {}
     return _cache
 
 

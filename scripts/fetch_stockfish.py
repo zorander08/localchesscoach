@@ -126,7 +126,11 @@ def install(force: bool = False, check_only: bool = False) -> Path | None:
 
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "chesscoach-setup"}
     print("Спрашиваю GitHub Releases…")
-    data = requests.get(RELEASES_API, headers=headers, timeout=TIMEOUT).json()
+    response = requests.get(RELEASES_API, headers=headers, timeout=TIMEOUT)
+    # Явная проверка статуса: иначе лимит запросов GitHub (403) или 500
+    # превращаются в невнятную ошибку JSON или «не нашёл ассет».
+    response.raise_for_status()
+    data = response.json()
     names = [a.get("name", "") for a in data.get("assets", [])]
     asset = pick_asset(names)
     if asset is None:

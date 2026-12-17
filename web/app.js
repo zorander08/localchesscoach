@@ -3026,6 +3026,70 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/* ------------------------------------------------------- меню «Тренировка» */
+const trainBtn = $("btn-train");
+const trainMenu = $("train-menu");
+const trainMenuItems = () =>
+  trainMenu ? Array.from(trainMenu.querySelectorAll(".menu-item")) : [];
+function closeTrainMenu(returnFocus) {
+  if (!trainMenu || trainMenu.hidden) return;
+  trainMenu.hidden = true;
+  if (trainBtn) {
+    trainBtn.setAttribute("aria-expanded", "false");
+    if (returnFocus) trainBtn.focus({ preventScroll: true });
+  }
+}
+function openTrainMenu() {
+  if (!trainBtn || !trainMenu) return;
+  trainMenu.hidden = false;
+  trainBtn.setAttribute("aria-expanded", "true");
+  const first = trainMenuItems()[0];
+  if (first) first.focus({ preventScroll: true });
+}
+if (trainBtn && trainMenu) {
+  trainBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (trainMenu.hidden) openTrainMenu();
+    else closeTrainMenu(false);
+  });
+  trainBtn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" && trainMenu.hidden) {
+      e.preventDefault();
+      openTrainMenu();
+    }
+  });
+  trainMenu.addEventListener("click", (e) => {
+    if (e.target.closest(".menu-item")) closeTrainMenu(false);
+  });
+  trainMenu.addEventListener("keydown", (e) => {
+    const items = trainMenuItems();
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(i + 1 + items.length) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(i - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeTrainMenu(true);
+    } else if (e.key === "Tab") {
+      closeTrainMenu(false);
+    }
+  });
+  document.addEventListener("click", (e) => {
+    if (trainMenu.hidden) return;
+    if (!e.target.closest || !e.target.closest(".nav-menu")) closeTrainMenu(false);
+  });
+}
+
 /* ----------------------------------------------------------------- boot */
 async function boot() {
   initBoard();
@@ -3037,6 +3101,15 @@ async function boot() {
     if (!s.moves || !s.moves.length) {
       addCoachMessage({
         text: "Привет. Нажми «Новая партия», чтобы выбрать цвет и силу соперника.",
+      });
+    } else if (!chatEl.querySelector(".msg")) {
+      /* партия восстановлена после перезагрузки — не оставляем чат пустым */
+      addCoachMessage({
+        text: s.game_over
+          ? "Партия восстановлена. Она уже окончена: нажми «Разбор», и я разберу ошибки."
+          : s.turn === s.human
+            ? "Партия восстановлена. Твой ход — сделай его, и я прокомментирую."
+            : "Партия восстановлена. Сейчас ход соперника.",
       });
     }
     if (s.turn !== s.human && !s.game_over) {

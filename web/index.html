@@ -14,12 +14,18 @@
   <div class="top-actions">
     <button id="btn-new" class="btn primary">Новая партия</button>
     <button id="btn-review" class="btn">Разбор</button>
-    <button id="btn-import" class="btn" type="button" aria-haspopup="dialog" aria-label="Импортировать партию из PGN">Импорт PGN</button>
-    <button id="btn-drill" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть тренажёр повторения ошибок">Тренажёр</button>
-    <button id="btn-lessons" class="btn" type="button" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Уроки</button>
-    <button id="btn-puzzles" class="btn" type="button" aria-haspopup="dialog" aria-label="Решать тактические задачи">Задачи</button>
     <button id="btn-hint" class="btn">Подсказка</button>
     <button id="btn-undo" class="btn">Отменить</button>
+    <div class="nav-menu">
+      <button id="btn-train" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="train-menu">Тренировка <span class="caret" aria-hidden="true">▾</span></button>
+      <div class="train-menu" id="train-menu" role="menu" aria-labelledby="btn-train" hidden>
+        <button class="menu-item" id="btn-drill" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть тренажёр повторения ошибок">Тренажёр <span>повторение ошибок</span></button>
+        <button class="menu-item" id="btn-lessons" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Уроки <span>мотивы ошибок</span></button>
+        <button class="menu-item" id="btn-puzzles" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Решать тактические задачи">Задачи <span>тактика Lichess</span></button>
+        <div class="menu-sep" role="separator"></div>
+        <button class="menu-item" id="btn-import" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Импортировать партию из PGN">Импорт PGN <span>разобрать чужую партию</span></button>
+      </div>
+    </div>
     <button id="btn-flip" class="btn icon" title="Перевернуть доску" aria-label="Перевернуть доску">⇅</button>
     <button id="btn-sound" class="btn icon" type="button" aria-label="Включить или выключить звук" aria-pressed="false" title="Выключить звук">
       <svg class="icon-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"></path></svg>

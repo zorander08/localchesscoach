@@ -47,9 +47,35 @@ html, body {
   background: var(--bg);
   border-bottom: 1px solid rgba(0, 0, 0, .25);
 }
-.brand { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+.brand { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; flex: 0 0 auto; white-space: nowrap; }
 .logo { color: var(--green); font-size: 24px; }
-.top-actions { display: flex; gap: 8px; }
+.top-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.top-actions > .btn { padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+.top-actions > .btn.icon { padding: 8px 11px; }
+
+/* «Тренировка» — выпадающее меню для вторичных разделов (тренажёр, уроки,
+   задачи, импорт PGN), чтобы шапка оставалась в одну строку. */
+.nav-menu { position: relative; }
+.nav-menu .caret { display: inline-block; margin-left: 2px; font-size: 10px; opacity: .75; transition: transform .15s; }
+.nav-menu .btn[aria-expanded="true"] .caret { transform: rotate(180deg); }
+.train-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 60;
+  min-width: 232px; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--bg-2); border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
+  animation: cc-menu-in .14s ease both;
+}
+.train-menu[hidden] { display: none; }
+@keyframes cc-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.menu-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  width: 100%; padding: 8px 10px; border: none; border-radius: 6px;
+  background: none; color: var(--text-strong); font: 600 13px/1.25 inherit;
+  text-align: left; cursor: pointer; font-family: inherit;
+}
+.menu-item span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.menu-item:hover, .menu-item:focus-visible { background: rgba(255, 255, 255, .08); outline: none; }
+.menu-sep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .08); }
 
 .btn {
   background: var(--gray-700);
@@ -236,8 +262,9 @@ html, body {
   text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px;
 }
 
-/* панель может сжиматься при маленькой высоте окна, иначе она выдавливает список ходов за край */
-.coach-panel { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; }
+/* чат не сжимается из-за длинного списка ходов (moves-panel берёт остаток
+   высоты от нулевой базы); его высота ограничена max-height у .chat */
+.coach-panel { flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; }
 .coach-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex: 0 0 auto; }
 .coach-avatar {
   width: 40px; height: 40px; border-radius: 50%;
@@ -248,26 +275,29 @@ html, body {
 .coach-sub { font-size: 12px; color: var(--muted); }
 
 .chat {
-  flex: 1 1 auto;
-  height: 232px;          /* как .play-controller-messages у chess.com */
+  /* высота по содержимому до 232px (как .play-controller-messages у chess.com):
+     короткий диалог не оставляет пустую дыру, длинный — скроллится внутри */
+  flex: 0 1 auto;
+  height: auto;
   max-height: 232px;
-  min-height: 72px;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-right: 4px;
+  scrollbar-width: thin;
 }
 .chat-row { display: flex; align-items: flex-start; flex: 0 0 auto; min-width: 0; }
-.chat-avatar { width: 64px; height: 64px; flex: 0 0 64px; object-fit: contain; }
-.msg-wrap { position: relative; flex: 1; min-width: 0; margin-left: -4px; }
-.msg-tip { position: absolute; left: -14px; top: 12px; width: 15px; height: 22px; pointer-events: none; }
-.msg-tip path { fill: var(--gray-200); }
+.chat-avatar { width: 42px; height: 42px; flex: 0 0 42px; object-fit: contain; }
+.msg-wrap { position: relative; flex: 1; min-width: 0; margin-left: -2px; }
+.msg-tip { position: absolute; left: -9px; top: 12px; width: 10px; height: 16px; pointer-events: none; }
+.msg-tip path { fill: #3b3936; }
 .msg {
-  background: var(--gray-200); color: var(--bg);
+  background: #3b3936; color: #ecebe8;
+  border: 1px solid rgba(255, 255, 255, .06);
   border-radius: 10px; padding: 10px 14px;
   font-size: 14px; line-height: 1.45;
   /* длинные слова/токены без пробелов переносятся внутри пузыря, а не вылезают за него */
@@ -275,21 +305,21 @@ html, body {
 }
 .msg .tag {
   font-size: 11px; font-weight: 700; text-transform: uppercase;
-  letter-spacing: .5px; display: block; margin-bottom: 4px; color: #6b6763;
+  letter-spacing: .5px; display: block; margin-bottom: 4px; color: #b8b4ae;
 }
-.msg .src { display: block; margin-top: 6px; font-size: 11px; color: #8b8987; }
-.msg.brilliant .tag { color: #109888; }
-.msg.great .tag { color: #4a6f96; }
-.msg.best .tag, .msg.excellent .tag, .msg.good .tag { color: #4f7a28; }
-.msg.inaccuracy .tag { color: #a8760b; }
-.msg.mistake .tag { color: #b5561d; }
-.msg.blunder .tag, .msg.miss .tag { color: #bd3424; }
-.msg.thinking { color: #6b6763; font-style: italic; }
+.msg .src { display: block; margin-top: 6px; font-size: 11px; color: #9a9692; }
+.msg.brilliant .tag { color: #4fd1c5; }
+.msg.great .tag { color: #7fa9d8; }
+.msg.best .tag, .msg.excellent .tag, .msg.good .tag { color: #a6cf72; }
+.msg.inaccuracy .tag { color: #f0c15c; }
+.msg.mistake .tag { color: #f0a05a; }
+.msg.blunder .tag, .msg.miss .tag { color: #ff8270; }
+.msg.thinking { color: #a8a49e; font-style: italic; }
 
 /* min-height: 0 у панели и flex: 1 у списка — иначе на длинной партии
    список растёт за пределы экрана вместо внутреннего скролла;
    заголовок, дебют и график не сжимаются (flex: 0 0 auto ниже) */
-.moves-panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.moves-panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .moves-panel .panel-title, .moves-panel .opening-name, .moves-panel .chart { flex: 0 0 auto; }
 .moves {
   flex: 1 1 auto; min-height: 0;
@@ -340,7 +370,11 @@ html, body {
 }
 .askbar input:focus { border-color: var(--green); }
 .askbar .btn { padding: 8px 13px; }
-.msg.user { border-left-color: #6b8ccc; background: #34373d; align-self: flex-end; max-width: 88%; }
+.msg.user {
+  border: none; border-left: 3px solid #7aa2e0;
+  background: #3d4a5c; color: #f2f4f8;
+  align-self: flex-end; max-width: 88%;
+}
 .msg .tag.ask { color: #9db4e6; }
 
 /* ------------------------------------------------------- material & chart */
@@ -693,6 +727,16 @@ html, body {
 ::-webkit-scrollbar-thumb:hover { background: #66635f; }
 
 /* ---------------------------------------------------- маленькие окна */
+/* среднее окно (ноутбук ~1000-1100 CSS px): отдаём доске ширину сайдбара,
+   иначе формула calc(100vw - 500px) оставляла доску меньше, чем позволяло место */
+@media (max-width: 1100px) {
+  .app {
+    --board-vw-sub: 430px;
+    grid-template-columns: minmax(420px, 1fr) 330px;
+    gap: 16px;
+    padding: 14px 16px;
+  }
+}
 /* узкое окно (в т.ч. страница под зумом браузера): боковая панель уже,
    доска занимает остаток ширины вместо прежнего фиксированного вычитания */
 @media (max-width: 900px) {
@@ -758,9 +802,13 @@ html, body {
 }
 
 .chat-row, .msg.user { animation: cc-msg-in .18s ease both; }
+/* без translateY: сдвиг вниз на старте анимации раздувал scrollHeight чата
+   на 6px, из-за чего в чат с авто-высотой навсегда въезжал скроллбар */
+.chat-row, .msg.user { transform-origin: left top; }
+.msg.user { transform-origin: right top; }
 @keyframes cc-msg-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: scale(.97); }
+  to { opacity: 1; transform: none; }
 }
 
 .captured img.cc-new { animation: cc-fade-in .22s ease both; }

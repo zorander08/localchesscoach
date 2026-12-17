@@ -44,9 +44,27 @@ def test_candidate_request_returns_legal_lines_and_scores(monkeypatch):
 def test_position_overview_combines_material_structure_and_candidates(monkeypatch):
     result = _ask(monkeypatch, chess.Board(), "Оцени позицию целиком")
     assert "оценка движка" in result["text"]
+    assert "ход белых" in result["text"] and "ход белые" not in result["text"]
     assert "Материал:" in result["text"]
+    assert "Материал: материал" not in result["text"]
     assert "Структура твоих пешек:" in result["text"]
     assert len(result["candidates"]) == 3
+
+
+def test_candidate_mate_names_the_side_that_mates():
+    from coach.position_report import candidate_options
+
+    board = chess.Board()
+    move = chess.Move.from_uci("e2e4")
+    board_black = chess.Board("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+    response = chess.Move.from_uci("e7e5")
+    for line_mate, expected in ((2, "в пользу белых"), (-3, "в пользу чёрных")):
+        analysis = SimpleNamespace(lines=[Line(1, 0, line_mate, [move, response])])
+        candidate = candidate_options(board, analysis)[0]
+        assert expected in candidate["eval"]
+    analysis_black = SimpleNamespace(lines=[Line(1, 0, 3, [response])])
+    candidate = candidate_options(board_black, analysis_black)[0]
+    assert "мат в 3 в пользу чёрных" in candidate["eval"]
 
 
 def test_threat_question_reports_immediate_loose_piece(monkeypatch):

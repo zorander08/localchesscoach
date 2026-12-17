@@ -25,7 +25,11 @@ def candidate_options(board: chess.Board, analysis) -> list[dict]:
             cur.push(move)
         annotations = F.annotate_pv(board, line.pv, limit=1)
         tags = (annotations[0].get("tags") or []) if annotations else []
-        score = f"мат в {abs(line.mate)}" if line.mate is not None else f"{line.score_cp / 100:+.2f} пешки"
+        if line.mate is not None:
+            mating = board.turn if line.mate > 0 else not board.turn
+            score = f"мат в {abs(line.mate)} в пользу {'белых' if mating == chess.WHITE else 'чёрных'}"
+        else:
+            score = f"{line.score_cp / 100:+.2f} пешки"
         out.append({
             "move": board.san(line.pv[0]),
             "uci": line.pv[0].uci(),
@@ -42,21 +46,21 @@ def position_overview(board: chess.Board, evaluation: str, candidates: list[dict
     Тексты описывают только вычисленные признаки; это не претендует на полный
     стратегический диагноз и не выводит план лишь из одной числовой метрики.
     """
-    side = "белые" if board.turn == chess.WHITE else "чёрные"
+    side = "белых" if board.turn == chess.WHITE else "чёрных"
     material = F.material(board)
     diff = material["diff"] / 100
     if abs(diff) < 0.5:
-        material_text = "материал примерно равен"
+        material_text = "примерно равен"
     elif diff > 0:
-        material_text = f"у белых примерно на {diff:.1f} пешки материала больше"
+        material_text = f"у белых примерно на {diff:.1f} пешки больше"
     else:
-        material_text = f"у чёрных примерно на {abs(diff):.1f} пешки материала больше"
+        material_text = f"у чёрных примерно на {abs(diff):.1f} пешки больше"
 
     facts = position_hint_facts(board)
     threats = facts["threats_against_me"][:2]
     targets = facts["loose_opponent"][:2]
     urgent = (
-        "соперник может немедленно выгодно взять " + ", ".join(f"{x['piece']} на {x['square']}" for x in threats)
+        "сразу под ударом " + ", ".join(f"{x['piece']} на {x['square']}" for x in threats)
         if threats else "явного выгодного взятия твоих фигур этим сканером не найдено"
     )
     targets_text = (
@@ -83,14 +87,17 @@ def position_overview(board: chess.Board, evaluation: str, candidates: list[dict
     king_text = "; ".join(king_notes) if king_notes else "проверка не отметила слабость последней горизонтали или открытых линий у короля"
 
     lines = [
-        f"Позиция после скана: ход {side}; оценка движка {evaluation}.",
+        f"Сейчас ход {side}; оценка движка {evaluation}.",
         f"Материал: {material_text}.",
-        f"Срочно проверь: {urgent}.",
+        f"Немедленные угрозы: {urgent}.",
         f"Цели для тебя: {targets_text}.",
         f"Структура твоих пешек: {pawn_text}.",
         f"Король: {king_text}.",
     ]
     if candidates:
-        lines.append("Ниже — три кандидатных продолжения Stockfish с короткими PV; тактические метки показываются только при прямом подтверждении линии.")
+        lines.append(
+            f"Кандидаты Stockfish ({len(candidates)}): ниже короткие линии PV; "
+            "тактические метки показываются только при прямом подтверждении линии."
+        )
     lines.append("Учебная проверка: сначала перечисли все шахи, затем взятия, затем прямые угрозы; после каждого кандидата найди лучший ответ соперника. Скан фактов не заменяет этот расчёт.")
     return "\n".join(lines)

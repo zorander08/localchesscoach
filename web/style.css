@@ -853,24 +853,67 @@ body:not(.pieces-free) .cg-wrap piece.queen.black { background-image: url(pieces
 body:not(.pieces-free) .cg-wrap piece.king.black { background-image: url(pieces/chesscom/bK.webp); }
 
 /* Фильтры локальных задач */
-.puzzle-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 8px 0; color: var(--muted, #aab2bd); }
-.puzzle-filters label { display: flex; align-items: center; gap: 6px; }
-.puzzle-filters input { width: 82px; min-height: 38px; padding: 6px 8px; border: 1px solid #4b5563; border-radius: 6px; background: #171a20; color: #f4f4f4; }
-.puzzle-filters label:last-child input { width: 120px; }
+.modal.drill-modal.puzzles-modal { width: min(520px, 100%); padding-bottom: 12px; }
+.puzzle-filters {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px;
+  padding: 10px 16px 0;
+}
+.puzzle-filters label {
+  display: flex; flex-direction: column; gap: 4px; flex: 1 1 92px; min-width: 0;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.puzzle-filters label.puzzle-theme-field { flex: 1.6 1 140px; }
+.puzzle-filters input {
+  width: 100%; height: 36px; padding: 6px 10px;
+  background: rgba(0, 0, 0, .25); color: var(--text-strong);
+  border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--radius);
+  font: inherit; font-size: 13px; font-weight: 500;
+}
+.puzzle-filters input::placeholder { color: var(--muted); opacity: .8; }
+.puzzle-filters input:focus-visible { outline: 2px solid var(--aqua); outline-offset: 1px; }
+.puzzles-bar {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 8px 16px 0;
+}
+.puzzles-status {
+  min-width: 0; margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4;
+  color: var(--text-strong); overflow-wrap: anywhere;
+}
+.puzzles-status.ok { color: #b9dd8f; }
+.puzzles-status.err { color: #ffab9e; }
+.puzzles-progress { flex: 0 0 auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.puzzle-empty { padding: 18px 16px 6px; }
+.puzzle-empty p { color: var(--text); }
+.puzzle-board-wrap {
+  width: min(380px, calc(100% - 32px), calc(100dvh - 270px));
+  min-width: 220px; margin-top: 10px;
+}
+.puzzle-board-wrap .board { box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.puzzles-modal .drill-actions { margin-top: 10px; }
+.puzzle-filters input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.puzzle-filters input[type="number"]::-webkit-inner-spin-button,
+.puzzle-filters input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 @media (prefers-reduced-motion: reduce) { #puzzles-board * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 
 .move-candidates { display: grid; gap: 6px; margin: 8px 0; }
-.move-candidate { display: grid; gap: 3px; width: 100%; padding: 8px 10px; border: 1px solid #3f4854; border-radius: 8px; background: #202630; color: #eef2f7; text-align: left; cursor: pointer; }
-.move-candidate:hover, .move-candidate:focus-visible { border-color: #9bc15a; outline: 2px solid #9bc15a; outline-offset: 1px; }
-.move-candidate span { color: #b9c2ce; font-size: .9em; }
+.move-candidate {
+  display: grid; gap: 3px; width: 100%; padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, .1); border-radius: var(--radius);
+  background: rgba(255, 255, 255, .05); color: var(--text-strong);
+  text-align: left; cursor: pointer; font-family: inherit; font-size: 13px;
+  animation: candidate-arrive 180ms ease-out both;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+.move-candidate:hover, .move-candidate:focus-visible {
+  border-color: var(--green); background: rgba(129, 182, 76, .14); transform: translateY(-1px);
+}
+.move-candidate span { color: var(--text); font-size: .92em; }
+.candidate-reason { color: #b9dd8f !important; }
 
 @keyframes candidate-arrive {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.move-candidate { animation: candidate-arrive 180ms ease-out both; transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease; }
-.move-candidate:hover { background: #29313b; transform: translateY(-1px); }
-.candidate-reason { color: #d7e8b7 !important; }
 @media (prefers-reduced-motion: reduce) {
   .move-candidate { animation: none; transition: none; }
 }

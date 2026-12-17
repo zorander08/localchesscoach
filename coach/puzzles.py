@@ -90,8 +90,10 @@ def get_puzzle(db_path=DEFAULT_DB, rating_min=0, rating_max=4000, theme=None):
         return None
     clauses, args = ["rating BETWEEN ? AND ?"], [rating_min, rating_max]
     if theme:
-        clauses.append("(' ' || themes || ' ') LIKE ?")
-        args.append(f"% {theme} %")
+        # % и _ в названии темы — обычные символы, а не шаблоны LIKE.
+        escaped = theme.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        clauses.append("(' ' || themes || ' ') LIKE ? ESCAPE '\\'")
+        args.append(f"% {escaped} %")
     try:
         conn = sqlite3.connect(path)
         conn.row_factory = sqlite3.Row
@@ -106,12 +108,30 @@ def get_puzzle(db_path=DEFAULT_DB, rating_min=0, rating_max=4000, theme=None):
         return None
 
 
+def has_puzzles(db_path=DEFAULT_DB) -> bool:
+    """Есть ли в базе хотя бы одна задача (для отличания «пусто» и «не нашлось»)."""
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            return conn.execute("SELECT 1 FROM puzzles LIMIT 1").fetchone() is not None
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError:
+        return False
+
+
 class PuzzleService:
     """Хранит ход решения в памяти по случайному токену, без глобального движка."""
     def __init__(self, db_path=DEFAULT_DB):
         self.db_path = Path(db_path)
         self.sessions = {}
         self.lock = threading.Lock()
+
+    def has_puzzles(self) -> bool:
+        return has_puzzles(self.db_path)
 
     def next(self, rating_min=0, rating_max=4000, theme=None):
         item = get_puzzle(self.db_path, rating_min, rating_max, theme)

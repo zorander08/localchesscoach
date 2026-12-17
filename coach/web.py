@@ -254,9 +254,15 @@ PUZZLES = puzzles.PuzzleService(config.DATA_DIR / "puzzles.db")
 def api_puzzles_next(rating_min: int = 0, rating_max: int = 4000, theme: str | None = None) -> dict:
     if rating_min < 0 or rating_max > 4000 or rating_min > rating_max:
         raise HTTPException(status_code=400, detail="Некорректный диапазон рейтинга")
+    theme = (theme or "").strip() or None
     item = PUZZLES.next(rating_min, rating_max, theme)
     if item is None:
-        return {"empty": True, "message": "База задач пуста. Запусти python scripts/fetch_puzzles.py."}
+        message = (
+            "Под этот фильтр задач нет. Поменяй диапазон рейтинга или тему."
+            if PUZZLES.has_puzzles()
+            else "База задач пуста. Запусти python scripts/fetch_puzzles.py."
+        )
+        return {"empty": True, "message": message}
     return {"empty": False, **item}
 
 
@@ -799,13 +805,13 @@ def api_ask(req: AskIn) -> dict:
                 threats = facts["threats_against_me"][:3]
                 if threats:
                     descriptions = [f"{x['piece']} на {x['square']} (примерный выигрыш {x['gain_pawns']:.1f} пешки)" for x in threats]
-                    text = "Прямо сейчас соперник может выгодно взять: " + "; ".join(descriptions) + ". Это проверка немедленных материальных угроз, не всех позиционных планов."
+                    text = "Прямо сейчас под выгодным ударом: " + "; ".join(descriptions) + ". Это проверка немедленных материальных угроз, не всех позиционных планов."
                 else:
                     text = "По текущей позиции не нашёл немедленного выгодного взятия твоих фигур. Это не исключает шахов, тактических продолжений или позиционных угроз — проверь forcing-ходы соперника: шахи, взятия и нападения."
             else:
                 targets = facts["loose_opponent"][:3]
                 forks = facts["forks_mine"][:2]
-                bits = [f"{x['piece']} на {x['square']} можно взять с выгодой около {x['gain_pawns']:.1f} пешки" for x in targets]
+                bits = [f"под боем {x['piece']} на {x['square']} — можно взять с выгодой около {x['gain_pawns']:.1f} пешки" for x in targets]
                 bits.extend(f"возможна вилка {x['piece']} по " + " и ".join(x["targets"]) for x in forks)
                 text = "Сначала проверь: " + "; ".join(bits) + "." if bits else "Немедленной выгодной цели по материалу не видно. Ищи шахи, взятия и угрозы, а затем сравни безопасность королей и активность фигур."
         elif wants_candidates:

@@ -18,6 +18,31 @@ from coach.puzzles import DEFAULT_DB, import_csv
 URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
 
 
+def download(url, dest: Path) -> Path:
+    """Скачивает файл с проверкой HTTP-статуса и прогрессом (раз в 10%)."""
+    request = urllib.request.Request(url, headers={"User-Agent": "ChessCoach/1.0"})
+    with urllib.request.urlopen(request) as response:
+        status = getattr(response, "status", 200)
+        if status != 200:
+            raise RuntimeError(f"сервер вернул HTTP {status}")
+        total = int(response.headers.get("Content-Length") or 0)
+        done = 0
+        next_mark = 0.1
+        with open(dest, "wb") as out:
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                if total:
+                    share = done / total
+                    if share >= next_mark:
+                        print(f"  скачано {min(100, int(share * 100))}%")
+                        next_mark = share + 0.1
+    return dest
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Импортировать тактические задачи Lichess (CC0)")
     parser.add_argument("--input", type=Path, help="локальный .csv/.csv.zst файл (по умолчанию скачать базу)")
@@ -31,7 +56,7 @@ def main(argv=None):
             tmp = tempfile.TemporaryDirectory(prefix="chesscoach-puzzles-")
             source = Path(tmp.name) / "puzzles.csv.zst"
             print("Скачиваю базу задач Lichess…")
-            urllib.request.urlretrieve(URL, source)
+            download(URL, source)
         if source.suffix == ".zst":
             try:
                 import zstandard

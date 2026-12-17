@@ -291,14 +291,31 @@
 </div>
 
 <div class="overlay drill-overlay" id="puzzles-overlay" hidden>
-  <section class="modal drill-modal" id="puzzles-modal" role="dialog" aria-modal="true" aria-labelledby="puzzles-title">
-    <div class="drill-head"><h2 class="drill-title" id="puzzles-title">Тактические задачи</h2>
-      <button class="btn icon" id="puzzles-close" type="button" aria-label="Закрыть задачи">×</button></div>
-    <p class="drill-plan" id="puzzles-status" aria-live="polite">Загрузка…</p>
-    <div class="puzzle-filters"><label>Рейтинг от <input id="puzzles-rating-min" type="number" min="0" max="4000" value="0"></label><label>до <input id="puzzles-rating-max" type="number" min="0" max="4000" value="4000"></label><label>Тема <input id="puzzles-theme" type="text" maxlength="32" placeholder="например fork"></label></div>
-    <p class="drill-meta" id="puzzles-progress" aria-live="polite">Решено: 0</p>
-    <div class="drill-board-wrap"><div class="board drill-board" id="puzzles-board" aria-label="Доска тактической задачи"></div><div class="drill-promo" id="puzzles-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div></div>
-    <div class="modal-actions"><button class="btn" id="puzzles-close-btn" type="button">Закрыть</button><button class="btn primary" id="puzzles-next" type="button">Следующая</button></div>
+  <section class="modal drill-modal puzzles-modal" id="puzzles-modal" role="dialog" aria-modal="true" aria-labelledby="puzzles-title">
+    <div class="drill-head">
+      <h2 class="drill-title" id="puzzles-title">Тактические задачи</h2>
+      <button class="btn icon" id="puzzles-close" type="button" aria-label="Закрыть задачи" title="Закрыть задачи">×</button>
+    </div>
+    <div class="puzzle-filters">
+      <label>Рейтинг от<input id="puzzles-rating-min" type="number" min="0" max="4000" inputmode="numeric" value="0"></label>
+      <label>до<input id="puzzles-rating-max" type="number" min="0" max="4000" inputmode="numeric" value="4000"></label>
+      <label class="puzzle-theme-field">Тема<input id="puzzles-theme" type="text" maxlength="32" placeholder="например, fork"></label>
+    </div>
+    <div class="puzzles-bar">
+      <p class="puzzles-status" id="puzzles-status" aria-live="polite">Загрузка…</p>
+      <span class="puzzles-progress" id="puzzles-progress" aria-live="polite">Решено: 0</span>
+    </div>
+    <div class="drill-empty puzzle-empty" id="puzzles-empty" hidden>
+      <p id="puzzles-empty-text"></p>
+    </div>
+    <div class="drill-board-wrap puzzle-board-wrap" id="puzzles-board-wrap" hidden>
+      <div class="board drill-board" id="puzzles-board" aria-label="Доска тактической задачи"></div>
+      <div class="drill-promo" id="puzzles-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div>
+    </div>
+    <div class="modal-actions drill-actions">
+      <button class="btn" id="puzzles-close-btn" type="button">Закрыть</button>
+      <button class="btn primary" id="puzzles-next" type="button">Следующая</button>
+    </div>
   </section>
 </div>
 

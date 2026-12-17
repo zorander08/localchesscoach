@@ -81,8 +81,23 @@ def test_api_success_empty_and_invalid_answer(monkeypatch, tmp_path):
     with pytest.raises(HTTPException) as exc:
         web.api_puzzles_answer(web.PuzzleAnswerIn(token="missing", uci="e2e4"))
     assert exc.value.status_code == 404
+    # В базе есть задачи, но фильтр ни с чем не совпал — это не «база пуста».
+    empty_filter = web.api_puzzles_next(0, 500)
+    assert empty_filter["empty"] and "фильтр" in empty_filter["message"]
     monkeypatch.setattr(web, "PUZZLES", puzzles.PuzzleService(tmp_path / "empty.db"))
-    assert web.api_puzzles_next()["empty"]
+    missing = web.api_puzzles_next()
+    assert missing["empty"] and "База задач пуста" in missing["message"]
+
+
+def test_theme_wildcards_are_literal_and_has_puzzles(tmp_path):
+    db = tmp_path / "puzzles.db"
+    puzzles.import_csv(io.StringIO(CSV), db)
+    assert puzzles.has_puzzles(db) is True
+    assert puzzles.has_puzzles(tmp_path / "missing.db") is False
+    # % и _ в теме — обычные символы, а не шаблоны LIKE.
+    assert puzzles.get_puzzle(db, 0, 4000, "%") is None
+    assert puzzles.get_puzzle(db, 0, 4000, "for_") is None
+    assert puzzles.get_puzzle(db, 0, 4000, "fork")["puzzle_id"] == "p1"
 
 
 def test_api_rejects_bad_rating_and_illegal_move(monkeypatch, tmp_path):

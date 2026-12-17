@@ -19,8 +19,9 @@
     <div class="nav-menu">
       <button id="btn-train" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="train-menu">Тренировка <span class="caret" aria-hidden="true">▾</span></button>
       <div class="train-menu" id="train-menu" role="menu" aria-labelledby="btn-train" hidden>
+        <button class="menu-item" id="btn-course" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть курс основ шахмат">Курс <span>уроки с практикой</span></button>
         <button class="menu-item" id="btn-drill" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть тренажёр повторения ошибок">Тренажёр <span>повторение ошибок</span></button>
-        <button class="menu-item" id="btn-lessons" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Уроки <span>мотивы ошибок</span></button>
+        <button class="menu-item" id="btn-lessons" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Открыть уроки по мотивам ошибок">Мои ошибки <span>мотивы твоих ошибок</span></button>
         <button class="menu-item" id="btn-puzzles" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Решать тактические задачи">Задачи <span>тактика Lichess</span></button>
         <div class="menu-sep" role="separator"></div>
         <button class="menu-item" id="btn-import" type="button" role="menuitem" aria-haspopup="dialog" aria-label="Импортировать партию из PGN">Импорт PGN <span>разобрать чужую партию</span></button>
@@ -209,6 +210,59 @@
       <button class="btn" id="drill-close-btn" type="button" aria-label="Закрыть тренажёр">Закрыть</button>
       <button class="btn primary" id="drill-next" type="button" aria-label="Показать следующую карточку" hidden>Следующая</button>
       <button class="btn primary" id="drill-again" type="button" aria-label="Пройти тренажёр ещё раз" hidden>Ещё раз</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay drill-overlay lessons-overlay" id="course-overlay" hidden>
+  <div class="modal drill-modal lessons-modal course-modal" id="course-modal" role="dialog" aria-modal="true" aria-labelledby="course-title">
+    <div class="drill-head">
+      <h2 class="drill-title" id="course-title">Курс</h2>
+      <button class="btn icon drill-close" id="course-close" type="button" aria-label="Закрыть курс" title="Закрыть курс">×</button>
+    </div>
+
+    <p class="drill-plan" id="course-plan">Загружаю курс…</p>
+
+    <div class="course-list" id="course-list" hidden></div>
+
+    <div id="course-lesson" hidden>
+      <div class="course-lesson-head">
+        <button class="btn course-back" id="course-back" type="button" aria-label="Вернуться к списку уроков">К списку</button>
+        <span class="course-step-label" id="course-step-label" aria-live="polite"></span>
+      </div>
+      <div class="drill-progress course-progress" id="course-progress">
+        <div class="drill-progress-track" id="course-progress-bar" role="progressbar" aria-label="Прогресс урока" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+          <div class="drill-progress-fill" id="course-progress-fill"></div>
+        </div>
+      </div>
+      <h3 class="course-step-title" id="course-step-title"></h3>
+      <p class="course-theory" id="course-theory-text"></p>
+      <div class="drill-board-wrap course-board-wrap" id="course-board-wrap" hidden>
+        <div class="board drill-board" id="course-board" aria-label="Доска урока"></div>
+        <div class="drill-promo" id="course-promo" hidden role="dialog" aria-label="Выбор фигуры для превращения пешки"></div>
+      </div>
+      <p class="drill-hint course-prompt" id="course-prompt" hidden></p>
+      <div class="lessons-hint-row course-tools" id="course-task-tools" hidden>
+        <button class="btn" id="course-hint-btn" type="button" aria-label="Показать подсказку к заданию">Подсказка</button>
+      </div>
+      <p class="lessons-hint" id="course-hint" hidden></p>
+      <div class="drill-result" id="course-result" aria-live="polite" hidden>
+        <div class="drill-result-title" id="course-result-title"></div>
+        <p class="drill-result-text" id="course-result-text"></p>
+      </div>
+    </div>
+
+    <div class="drill-summary" id="course-done" hidden>
+      <h3 id="course-done-title">Урок пройден</h3>
+      <p id="course-done-text"></p>
+    </div>
+
+    <p class="drill-error" id="course-error" role="status" aria-live="polite" hidden></p>
+
+    <div class="modal-actions drill-actions">
+      <button class="btn" id="course-close-btn" type="button" aria-label="Закрыть курс">Закрыть</button>
+      <button class="btn primary" id="course-next" type="button" aria-label="Следующий шаг урока" hidden>Дальше</button>
+      <button class="btn primary" id="course-next-lesson" type="button" aria-label="Перейти к следующему уроку" hidden>Следующий урок</button>
     </div>
   </div>
 </div>

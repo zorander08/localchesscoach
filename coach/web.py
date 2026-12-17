@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import accuracy, config, drill, facts as F, lessons, openings, profile, puzzles
+from . import accuracy, config, course, drill, facts as F, lessons, openings, profile, puzzles
 from .position_report import candidate_options, position_overview
 from .coach import Coach, position_hint_facts
 from .engine import Engine, Sparring
@@ -718,6 +718,27 @@ class LessonCheckIn(BaseModel):
     uci: str
 
 
+class CourseCheckIn(BaseModel):
+    """Ход в задании курса: урок, номер шага и ход человека (UCI)."""
+
+    lesson_id: str
+    step_index: int
+    uci: str
+
+
+class CourseProgressIn(BaseModel):
+    """Сохранить прогресс урока: следующий шаг (0 — начать заново)."""
+
+    lesson_id: str
+    step: int
+
+
+class CourseResetIn(BaseModel):
+    """Сброс прогресса: один урок или весь курс (lesson_id=None)."""
+
+    lesson_id: str | None = None
+
+
 WORD_RE = re.compile(r"[^\s,.;:!?()\[\]«»\"']+")
 # токен, похожий на шахматный ход (SAN или UCI)
 MOVE_LIKE_RE = re.compile(
@@ -1023,6 +1044,55 @@ def api_lessons_check(req: LessonCheckIn) -> dict:
         "best_san": req.best_san,
         "text": text,
     }
+
+
+# -------------------------------------------------------------------- курс
+# Интерактивный курс основ (coach/course.py): теория + задания по ходам.
+# Как тренажёр и уроки, работает без Stockfish: позиции и ответы уже в коде.
+@app.get("/api/course")
+def api_course() -> dict:
+    """Список уроков с прогрессом и итогом «Пройдено X из Y уроков»."""
+    return course.list_lessons()
+
+
+@app.get("/api/course/lesson")
+def api_course_lesson(lesson_id: str) -> dict:
+    """Один урок для прохождения. Ответы и объяснения сервер не отдаёт."""
+    try:
+        return course.get_lesson(lesson_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="урок не найден")
+
+
+@app.post("/api/course/check")
+def api_course_check(req: CourseCheckIn) -> dict:
+    """Проверяет ход в задании урока."""
+    try:
+        return course.check_answer(req.lesson_id, req.step_index, req.uci)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="урок не найден")
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+
+@app.post("/api/course/progress")
+def api_course_progress(req: CourseProgressIn) -> dict:
+    """Сохраняет, до какого шага дошёл человек, и возвращает новый список уроков."""
+    try:
+        saved = course.save_progress(req.lesson_id, req.step)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="урок не найден")
+    return {"saved": saved, **course.list_lessons()}
+
+
+@app.post("/api/course/reset")
+def api_course_reset(req: CourseResetIn | None = None) -> dict:
+    """Сбрасывает прогресс одного урока или всего курса."""
+    lesson_id = req.lesson_id if req is not None else None
+    try:
+        return course.reset_progress(lesson_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="урок не найден")
 
 
 @app.get("/api/state")

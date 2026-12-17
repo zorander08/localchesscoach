@@ -2525,10 +2525,13 @@ function closeLessons() {
   lessonsAnswered = 0;
   lessonsBusy = false;
   lessonsDone = false;
-  const target =
+  let target =
     lessonsReturnFocus && document.contains(lessonsReturnFocus)
       ? lessonsReturnFocus
       : $("btn-lessons");
+  if (!target || typeof target.getClientRects !== "function" || !target.getClientRects().length) {
+    target = $("btn-train");
+  }
   lessonsReturnFocus = null;
   if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
 }
@@ -2614,6 +2617,671 @@ if (lessonsHintBtn) {
     el.addEventListener("focusin", clearLessonsTimer);
   }
 });
+
+/* ---------------------------------------------------------------- курс */
+/* Интерактивный курс основ: список уроков → шаг теории или задание на доске.
+   Ответы проверяет сервер (/api/course/check), прогресс хранится в SQLite
+   через /api/course/progress. Урок без Stockfish и сети (кроме localhost). */
+let courseCg = null;
+let courseOpen = false;
+let courseSeq = 0;
+let courseListData = null;
+let courseLessons = [];
+let courseCurrent = null;
+let courseStepIndex = 0;
+let courseBusy = false;
+let courseAnswered = false;
+let courseLegal = [];
+let courseTurnColor = "white";
+let courseInCheck = false;
+let courseNextLessonId = null;
+let courseReturnFocus = null;
+
+function showCourseError(message) {
+  const el = $("course-error");
+  if (!el) return;
+  el.textContent = message || "";
+  el.hidden = !message;
+}
+
+function setCourseNext(label, visible) {
+  const btn = $("course-next");
+  if (!btn) return;
+  btn.hidden = !visible;
+  if (visible && label) btn.textContent = label;
+}
+
+function setCourseNextLesson(visible) {
+  const btn = $("course-next-lesson");
+  if (btn) btn.hidden = !visible;
+}
+
+function setCourseProgress(current, total) {
+  const bar = $("course-progress-bar");
+  const fill = $("course-progress-fill");
+  const tot = Math.max(1, Number(total) || 1);
+  const cur = Math.min(Math.max(1, Number(current) || 1), tot);
+  if (bar) {
+    bar.setAttribute("aria-valuemin", "1");
+    bar.setAttribute("aria-valuemax", String(tot));
+    bar.setAttribute("aria-valuenow", String(cur));
+  }
+  if (fill) fill.style.transform = `scaleX(${cur / tot})`;
+}
+
+function coursePlural(n, one, few, many) {
+  return drillPlural(n, one, few, many);
+}
+
+function renderCourseList(data) {
+  const listEl = $("course-list");
+  courseListData = data || null;
+  courseLessons = data && Array.isArray(data.lessons) ? data.lessons : [];
+  const planEl = $("course-plan");
+  if (planEl) {
+    const summary = data && typeof data.summary === "string" ? data.summary.trim() : "";
+    planEl.textContent = summary || "Курс пока пуст.";
+  }
+  if (!listEl) return;
+  if (!courseLessons.length) {
+    listEl.innerHTML = "";
+    listEl.hidden = true;
+    return;
+  }
+  listEl.innerHTML = courseLessons
+    .map((l) => {
+      const steps = Number(l.steps_count) || 0;
+      const tasks = Number(l.tasks_count) || 0;
+      const step = Math.max(0, Math.min(steps, Number(l.step) || 0));
+      const pct = Math.max(0, Math.min(100, Number(l.percent) || 0));
+      const done = !!l.done;
+      const status = done ? "Повторить" : step > 0 ? "Продолжить" : "Начать";
+      const statusClass = done || step > 0 ? "course-card-status" : "course-card-status new";
+      const meta = [
+        l.level || "",
+        `${steps} ${coursePlural(steps, "шаг", "шага", "шагов")}`,
+        `${tasks} ${coursePlural(tasks, "задание", "задания", "заданий")}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const where = step > 0 && !done ? ` · шаг ${step + 1} из ${steps}` : "";
+      return (
+        `<button type="button" class="course-card" data-lesson="${escapeHtml(String(l.id || ""))}" data-restart="${done ? "1" : "0"}" aria-label="${escapeHtml(status + ": " + (l.title || ""))}">` +
+        '<span class="course-card-main">' +
+        `<span class="course-card-title">${escapeHtml(String(l.title || ""))}</span>` +
+        `<span class="course-card-sub">${escapeHtml(String(l.subtitle || ""))}</span>` +
+        `<span class="course-card-meta">${escapeHtml(meta + where)}</span>` +
+        `<span class="course-card-bar" aria-hidden="true"><i style="transform:scaleX(${pct / 100})"></i></span>` +
+        "</span>" +
+        '<span class="course-card-side">' +
+        `<span class="${statusClass}">${status}</span>` +
+        `<span class="course-card-pct">${pct}%</span>` +
+        "</span>" +
+        "</button>"
+      );
+    })
+    .join("");
+  listEl.hidden = false;
+}
+
+function hideCoursePromo() {
+  const promo = $("course-promo");
+  if (!promo) return;
+  promo.hidden = true;
+  promo.innerHTML = "";
+}
+
+function destroyCourseBoard() {
+  if (courseCg) {
+    try {
+      if (typeof courseCg.destroy === "function") courseCg.destroy();
+    } catch (e) {}
+    courseCg = null;
+  }
+  const el = $("course-board");
+  if (el) {
+    el.innerHTML = "";
+    el.className = "board drill-board";
+  }
+  hideCoursePromo();
+}
+
+function restoreCourseTaskBoard() {
+  const step = courseCurrent && courseCurrent.steps ? courseCurrent.steps[courseStepIndex] : null;
+  if (!step || step.type !== "task" || !step.fen) return;
+  setCourseBoard(step.fen, true);
+  const resultEl = $("course-result");
+  if (resultEl) resultEl.hidden = true;
+}
+
+function setCourseBoard(fen, interactive) {
+  const pos = drillLegalPosition(fen);
+  courseLegal = interactive ? pos.legal : [];
+  courseTurnColor = pos.turn;
+  courseInCheck = pos.inCheck;
+  const movable = interactive
+    ? {
+        free: false,
+        color: pos.turn,
+        dests: destsMap(pos.legal),
+        showDests: true,
+        events: { after: onCourseMove },
+      }
+    : {
+        free: false,
+        color: undefined,
+        dests: new Map(),
+        showDests: false,
+        events: { after: onCourseMove },
+      };
+  if (courseCg) {
+    courseCg.set({
+      fen,
+      orientation: pos.turn,
+      turnColor: pos.turn,
+      check: pos.inCheck ? pos.turn : false,
+      lastMove: undefined,
+      viewOnly: !interactive,
+      movable,
+    });
+    return;
+  }
+  const el = $("course-board");
+  if (!el) return;
+  el.innerHTML = "";
+  el.className = "board drill-board";
+  courseCg = Chessground(el, {
+    fen,
+    orientation: pos.turn,
+    turnColor: pos.turn,
+    check: pos.inCheck ? pos.turn : false,
+    coordinates: true,
+    autoCastle: true,
+    animation: { enabled: true, duration: 200 },
+    highlight: { lastMove: true, check: true },
+    draggable: { enabled: true, showGhost: true },
+    selectable: { enabled: true },
+    disableContextMenu: true,
+    trustAllEvents: true,
+    premovable: { enabled: false },
+    drawable: { enabled: false, visible: false },
+    viewOnly: !interactive,
+    movable,
+  });
+}
+
+function cancelCoursePromotion() {
+  const promo = $("course-promo");
+  if (!promo || promo.hidden) return;
+  hideCoursePromo();
+  restoreCourseTaskBoard();
+  const closeBtn = $("course-close");
+  if (closeBtn) closeBtn.focus({ preventScroll: true });
+}
+
+function askCoursePromotion(base) {
+  const promo = $("course-promo");
+  if (!promo) return;
+  const color = courseTurnColor === "white" ? "w" : "b";
+  promo.innerHTML =
+    '<div class="drill-promo-panel"><div class="drill-promo-choices">' +
+    ["q", "r", "b", "n"]
+      .map(
+        (p) =>
+          `<button type="button" data-p="${p}" aria-label="Превратить в ${PROMO_NAME[p]}" title="Превратить в ${PROMO_NAME[p]}" style="background-image:url('${pieceUrl(`${color}${p.toUpperCase()}`)}')"></button>`
+      )
+      .join("") +
+    '</div><button type="button" class="cancel" aria-label="Отменить превращение">Отмена</button></div>';
+  promo.hidden = false;
+  promo.querySelectorAll("button[data-p]").forEach((b) => {
+    b.onclick = () => {
+      hideCoursePromo();
+      submitCourseMove(base + b.dataset.p);
+    };
+  });
+  const cancel = promo.querySelector(".cancel");
+  if (cancel) cancel.onclick = cancelCoursePromotion;
+  const first = promo.querySelector("button[data-p]");
+  if (first) first.focus();
+}
+
+function onCourseMove(orig, dest) {
+  const step = courseCurrent && courseCurrent.steps ? courseCurrent.steps[courseStepIndex] : null;
+  if (!courseOpen || courseBusy || courseAnswered || !step || step.type !== "task") return;
+  if (courseCg && courseCg.state && courseCg.state.viewOnly) return;
+  const base = orig + dest;
+  const promos = courseLegal.filter((u) => u.length === 5 && u.startsWith(base));
+  if (promos.length) {
+    askCoursePromotion(base);
+    return;
+  }
+  submitCourseMove(base);
+}
+
+async function submitCourseMove(uci) {
+  const lesson = courseCurrent;
+  const step = lesson && lesson.steps ? lesson.steps[courseStepIndex] : null;
+  if (!step || step.type !== "task" || courseBusy || courseAnswered) return;
+  const seq = courseSeq;
+  courseBusy = true;
+  showCourseError("");
+  hideCoursePromo();
+  if (courseCg) {
+    courseCg.set({
+      lastMove: [uci.slice(0, 2), uci.slice(2, 4)],
+      movable: { color: undefined, dests: new Map() },
+    });
+  }
+  try {
+    const r = await api("/api/course/check", {
+      lesson_id: lesson.id,
+      step_index: courseStepIndex,
+      uci,
+    });
+    if (seq !== courseSeq || !courseOpen) return;
+    const resultEl = $("course-result");
+    if (r.correct) {
+      courseAnswered = true;
+      courseBusy = false;
+      if (resultEl) {
+        resultEl.className = "drill-result correct";
+        resultEl.hidden = false;
+      }
+      const titleEl = $("course-result-title");
+      if (titleEl) titleEl.textContent = "Верно";
+      const textEl = $("course-result-text");
+      if (textEl) textEl.textContent = r.text || `Верно: ${r.best_san || ""}. ${r.explain || ""}`.trim();
+      const hintBtn = $("course-hint-btn");
+      if (hintBtn) hintBtn.disabled = true;
+      if (courseCg) courseCg.set({ movable: { color: undefined, dests: new Map() } });
+      const last = !!r.last_step || courseStepIndex >= lesson.steps_count - 1;
+      setCourseNext(last ? "Завершить" : "Дальше", true);
+      // Сохраняем прогресс сразу, чтобы закрытие окна не потеряло ответ.
+      try {
+        const saved = await api("/api/course/progress", {
+          lesson_id: lesson.id,
+          step: courseStepIndex + 1,
+        });
+        if (seq === courseSeq) courseListData = saved;
+      } catch (e) {}
+      if (seq !== courseSeq || !courseOpen) return;
+      const nextBtn = $("course-next");
+      if (nextBtn) nextBtn.focus({ preventScroll: true });
+    } else {
+      courseBusy = false;
+      if (resultEl) {
+        resultEl.className = "drill-result wrong";
+        resultEl.hidden = false;
+      }
+      const titleEl = $("course-result-title");
+      if (titleEl) titleEl.textContent = "Неверно";
+      const textEl = $("course-result-text");
+      if (textEl) textEl.textContent = r.text || "Пока не то. Попробуй ещё раз.";
+      const hintBtn = $("course-hint-btn");
+      if (hintBtn) hintBtn.disabled = true;
+      restoreCourseTaskBoard();
+      if (resultEl) resultEl.hidden = false;
+    }
+  } catch (err) {
+    if (seq !== courseSeq || !courseOpen) return;
+    courseBusy = false;
+    courseAnswered = false;
+    restoreCourseTaskBoard();
+    showCourseError(`Не получилось: ${err.message} Попробуй другой ход.`);
+  }
+}
+
+function renderCourseStep() {
+  const lesson = courseCurrent;
+  if (!lesson || !lesson.steps) return;
+  const step = lesson.steps[courseStepIndex];
+  if (!step) {
+    finishCourseLesson();
+    return;
+  }
+  courseAnswered = false;
+  courseBusy = false;
+  showCourseError("");
+  hideCoursePromo();
+  const listEl = $("course-list");
+  if (listEl) listEl.hidden = true;
+  const doneEl = $("course-done");
+  if (doneEl) doneEl.hidden = true;
+  const lessonEl = $("course-lesson");
+  if (lessonEl) lessonEl.hidden = false;
+  const total = Math.max(1, Number(lesson.steps_count) || lesson.steps.length);
+  const labelEl = $("course-step-label");
+  if (labelEl) {
+    labelEl.textContent = `${lesson.title || "Урок"} · шаг ${courseStepIndex + 1} из ${total}`;
+  }
+  setCourseProgress(courseStepIndex + 1, total);
+  const titleEl = $("course-step-title");
+  if (titleEl) titleEl.textContent = step.title || "";
+  const theoryEl = $("course-theory-text");
+  const boardWrap = $("course-board-wrap");
+  const promptEl = $("course-prompt");
+  const toolsEl = $("course-task-tools");
+  const hintEl = $("course-hint");
+  const resultEl = $("course-result");
+  const hintBtn = $("course-hint-btn");
+  if (hintEl) {
+    hintEl.hidden = true;
+    hintEl.textContent = "";
+  }
+  if (resultEl) {
+    resultEl.hidden = true;
+    resultEl.className = "drill-result";
+  }
+  const isTask = step.type === "task";
+  if (theoryEl) {
+    theoryEl.hidden = isTask;
+    theoryEl.textContent = isTask ? "" : step.text || "";
+  }
+  if (promptEl) {
+    promptEl.hidden = !isTask;
+    promptEl.textContent = isTask ? step.prompt || "Найди лучший ход." : "";
+  }
+  if (toolsEl) toolsEl.hidden = !isTask;
+  if (hintBtn) {
+    hintBtn.disabled = !isTask || !step.hint;
+    hintBtn.hidden = !isTask || !step.hint;
+  }
+  if (boardWrap) boardWrap.hidden = !step.fen;
+  if (step.fen) {
+    setCourseBoard(step.fen, isTask);
+  } else {
+    destroyCourseBoard();
+  }
+  if (isTask) {
+    setCourseNext(null, false);
+  } else {
+    const last = courseStepIndex >= total - 1;
+    setCourseNext(last ? "Завершить" : "Дальше", true);
+  }
+  setCourseNextLesson(false);
+}
+
+function finishCourseLesson() {
+  destroyCourseBoard();
+  courseAnswered = false;
+  courseBusy = false;
+  const lessonEl = $("course-lesson");
+  if (lessonEl) lessonEl.hidden = true;
+  const listEl = $("course-list");
+  if (listEl) listEl.hidden = true;
+  const doneEl = $("course-done");
+  if (doneEl) doneEl.hidden = false;
+  const titleEl = $("course-done-title");
+  if (titleEl) titleEl.textContent = "Урок пройден";
+  const lessonTitle = courseCurrent && courseCurrent.title ? courseCurrent.title : "";
+  const summary = courseListData && courseListData.summary ? courseListData.summary : "";
+  const textEl = $("course-done-text");
+  if (textEl) {
+    textEl.textContent =
+      `Ты прошёл урок «${lessonTitle}».` + (summary ? ` ${summary}.` : "");
+  }
+  if (courseListData) renderCourseList(courseListData);
+  if (listEl) listEl.hidden = true;
+  setCourseNext(null, false);
+  const lessons = courseListData && Array.isArray(courseListData.lessons) ? courseListData.lessons : [];
+  const idx = lessons.findIndex((l) => courseCurrent && l.id === courseCurrent.id);
+  let next = idx >= 0 ? lessons.slice(idx + 1).find((l) => !l.done) : null;
+  if (!next && courseListData && courseListData.next_lesson) {
+    next = lessons.find((l) => l.id === courseListData.next_lesson) || null;
+  }
+  courseNextLessonId = next ? next.id : null;
+  setCourseNextLesson(!!courseNextLessonId);
+  const nextLessonBtn = $("course-next-lesson");
+  if (nextLessonBtn && courseNextLessonId) nextLessonBtn.focus({ preventScroll: true });
+  else {
+    const closeBtn = $("course-close");
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
+  }
+}
+
+function showCourseList() {
+  destroyCourseBoard();
+  courseCurrent = null;
+  courseAnswered = false;
+  const listEl = $("course-list");
+  if (listEl) listEl.hidden = false;
+  const lessonEl = $("course-lesson");
+  if (lessonEl) lessonEl.hidden = true;
+  const doneEl = $("course-done");
+  if (doneEl) doneEl.hidden = true;
+  setCourseNext(null, false);
+  setCourseNextLesson(false);
+  showCourseError("");
+}
+
+function backToCourseList() {
+  if (!courseOpen) return;
+  if (courseListData) renderCourseList(courseListData);
+  showCourseList();
+  const first = document.querySelector("#course-list .course-card");
+  const closeBtn = $("course-close");
+  if (first) first.focus({ preventScroll: true });
+  else if (closeBtn) closeBtn.focus({ preventScroll: true });
+}
+
+async function openCourseLesson(lessonId, restart) {
+  if (!courseOpen || courseBusy) return;
+  const seq = courseSeq;
+  courseBusy = true;
+  showCourseError("");
+  destroyCourseBoard();
+  try {
+    let lesson = await api(`/api/course/lesson?lesson_id=${encodeURIComponent(lessonId)}`);
+    if (seq !== courseSeq || !courseOpen) return;
+    if (restart || lesson.done) {
+      const saved = await api("/api/course/progress", { lesson_id: lessonId, step: 0 });
+      if (seq !== courseSeq || !courseOpen) return;
+      courseListData = saved;
+      lesson.step = 0;
+      lesson.done = false;
+    }
+    courseCurrent = lesson;
+    const total = Math.max(1, Number(lesson.steps_count) || (lesson.steps ? lesson.steps.length : 1));
+    courseStepIndex = Math.min(Math.max(0, Number(lesson.step) || 0), total - 1);
+    courseBusy = false;
+    renderCourseStep();
+  } catch (err) {
+    if (seq !== courseSeq || !courseOpen) return;
+    courseBusy = false;
+    showCourseList();
+    showCourseError("Урок не открылся: " + err.message);
+  }
+}
+
+async function advanceCourseStep() {
+  const lesson = courseCurrent;
+  if (!courseOpen || courseBusy || !lesson || !lesson.steps) return;
+  const step = lesson.steps[courseStepIndex];
+  if (!step) return;
+  if (step.type === "task" && !courseAnswered) return;
+  const seq = courseSeq;
+  const nextIndex = courseStepIndex + 1;
+  if (nextIndex >= lesson.steps_count) {
+    finishCourseLesson();
+    return;
+  }
+  courseBusy = true;
+  showCourseError("");
+  try {
+    const saved = await api("/api/course/progress", { lesson_id: lesson.id, step: nextIndex });
+    if (seq !== courseSeq || !courseOpen) return;
+    courseListData = saved;
+    courseStepIndex = nextIndex;
+    lesson.step = nextIndex;
+    courseBusy = false;
+    renderCourseStep();
+  } catch (err) {
+    if (seq !== courseSeq || !courseOpen) return;
+    courseBusy = false;
+    showCourseError("Не удалось сохранить прогресс: " + err.message);
+  }
+}
+
+async function loadCourse() {
+  const seq = courseSeq;
+  const planEl = $("course-plan");
+  if (planEl) planEl.textContent = "Загружаю курс…";
+  ["course-list", "course-lesson", "course-done"].forEach((id) => {
+    const el = $(id);
+    if (el) el.hidden = true;
+  });
+  setCourseNext(null, false);
+  setCourseNextLesson(false);
+  showCourseError("");
+  destroyCourseBoard();
+  try {
+    const data = await api("/api/course");
+    if (seq !== courseSeq || !courseOpen) return;
+    renderCourseList(data);
+    showCourseList();
+    const first = document.querySelector("#course-list .course-card");
+    if (first) first.focus({ preventScroll: true });
+  } catch (err) {
+    if (seq !== courseSeq || !courseOpen) return;
+    courseListData = null;
+    courseLessons = [];
+    if (planEl) planEl.textContent = "Не удалось загрузить курс.";
+    showCourseError("Курс не открылся: " + err.message);
+  }
+}
+
+async function openCourse(trigger) {
+  if (courseOpen) return;
+  courseOpen = true;
+  courseSeq++;
+  courseReturnFocus = trigger || document.activeElement || null;
+  courseListData = null;
+  courseLessons = [];
+  courseCurrent = null;
+  courseStepIndex = 0;
+  courseBusy = false;
+  courseAnswered = false;
+  courseLegal = [];
+  courseNextLessonId = null;
+  const overlay = $("course-overlay");
+  if (overlay) overlay.hidden = false;
+  const closeBtn = $("course-close");
+  if (closeBtn) closeBtn.focus({ preventScroll: true });
+  setModalBackgroundInert(true);
+  await loadCourse();
+}
+
+function closeCourse() {
+  if (!courseOpen) return;
+  courseOpen = false;
+  courseSeq++;
+  destroyCourseBoard();
+  const overlay = $("course-overlay");
+  if (overlay) overlay.hidden = true;
+  setModalBackgroundInert(false);
+  courseListData = null;
+  courseLessons = [];
+  courseCurrent = null;
+  courseLegal = [];
+  courseBusy = false;
+  courseAnswered = false;
+  courseStepIndex = 0;
+  courseNextLessonId = null;
+  let target = courseReturnFocus && document.contains(courseReturnFocus) ? courseReturnFocus : null;
+  if (!target || typeof target.getClientRects !== "function" || !target.getClientRects().length) {
+    target = $("btn-train");
+  }
+  courseReturnFocus = null;
+  if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+}
+
+function courseFocusableElements() {
+  const modal = $("course-modal");
+  if (!modal) return [];
+  return Array.from(
+    modal.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.getClientRects().length > 0);
+}
+
+const courseOverlayEl = $("course-overlay");
+if (courseOverlayEl) {
+  courseOverlayEl.addEventListener("keydown", (e) => {
+    if (!courseOpen) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      const promo = $("course-promo");
+      if (promo && !promo.hidden) cancelCoursePromotion();
+      else closeCourse();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const items = courseFocusableElements();
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const modal = $("course-modal");
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!modal || !modal.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    } else if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  courseOverlayEl.addEventListener("click", (e) => {
+    if (e.target === courseOverlayEl) closeCourse();
+  });
+}
+
+const btnCourse = $("btn-course");
+if (btnCourse) {
+  btnCourse.addEventListener("click", () => {
+    openCourse(btnCourse);
+  });
+}
+const courseCloseBtn = $("course-close");
+if (courseCloseBtn) courseCloseBtn.addEventListener("click", closeCourse);
+const courseCloseBtn2 = $("course-close-btn");
+if (courseCloseBtn2) courseCloseBtn2.addEventListener("click", closeCourse);
+const courseBackBtn = $("course-back");
+if (courseBackBtn) courseBackBtn.addEventListener("click", backToCourseList);
+const courseNextBtn = $("course-next");
+if (courseNextBtn) courseNextBtn.addEventListener("click", advanceCourseStep);
+const courseNextLessonBtn = $("course-next-lesson");
+if (courseNextLessonBtn) {
+  courseNextLessonBtn.addEventListener("click", () => {
+    if (courseNextLessonId) openCourseLesson(courseNextLessonId, false);
+  });
+}
+const courseHintBtn = $("course-hint-btn");
+if (courseHintBtn) {
+  courseHintBtn.addEventListener("click", () => {
+    const step = courseCurrent && courseCurrent.steps ? courseCurrent.steps[courseStepIndex] : null;
+    const hintEl = $("course-hint");
+    if (!step || !step.hint || !hintEl) return;
+    hintEl.textContent = step.hint;
+    hintEl.hidden = false;
+    courseHintBtn.disabled = true;
+  });
+}
+const courseListEl = $("course-list");
+if (courseListEl) {
+  courseListEl.addEventListener("click", (e) => {
+    const card = e.target && e.target.closest ? e.target.closest(".course-card") : null;
+    if (!card) return;
+    const id = card.dataset.lesson || "";
+    if (!id) return;
+    openCourseLesson(id, card.dataset.restart === "1");
+  });
+}
 
 /* ------------------------------------------------------------ импорт PGN */
 /* Партия из PGN живёт на сервере как текущая (imported=true): доска и список

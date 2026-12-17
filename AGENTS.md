@@ -35,11 +35,12 @@ LLM полностью опционален: без Ollama проект рабо
 | `coach/profile.py` | профиль слабых мест, серия дней, FSRS-retrievability |
 | `coach/accuracy.py` | точность Lichess: формула хода, `gameAccuracy` партии, точность по фазам |
 | `coach/lessons.py` | микро-уроки по мотивам ошибок |
+| `coach/course.py` | интерактивный курс основ: теория + задания, SQLite `data/course.db`, прогресс, проверка без Stockfish |
 | `coach/puzzles.py`, `scripts/fetch_puzzles.py` | импорт базы Lichess CC0, локальная SQLite-база `data/puzzles.db`, решение без движка |
 | `coach/position_report.py` | краткий объяснимый обзор позиции: материал, угрозы, структура, кандидатные линии |
-| `coach/web.py` | FastAPI: один поток `JOBS` для движка, SSE-разбор, `/api/pgn`, `/api/drill/*`, `/api/lessons/*`, `/api/puzzles/*` |
+| `coach/web.py` | FastAPI: один поток `JOBS` для движка, SSE-разбор, `/api/pgn`, `/api/drill/*`, `/api/lessons/*`, `/api/course/*`, `/api/puzzles/*` |
 | `coach/cli.py` | `play`, `review`, `drill`, `fen`, план дня, отчёт недели |
-| `web/app.js`, `web/index.html`, `web/style.css` | интерфейс: Chessground, чат тренера, импорт PGN, тренажёр, уроки, анимации, звук |
+| `web/app.js`, `web/index.html`, `web/style.css` | интерфейс: Chessground, чат тренера, импорт PGN, тренажёр, курс, уроки, задачи, анимации, звук |
 
 ## Инварианты (ломать нельзя без явного решения пользователя)
 
@@ -85,7 +86,7 @@ LLM полностью опционален: без Ollama проект рабо
 ## Проверка перед сдачей
 
 ```powershell
-python -m pytest -q            # 197 тестов, движок и Ollama не нужны
+python -m pytest -q            # 205 тестов, движок и Ollama не нужны
 node --check web/app.js        # если правил фронтенд
 python -m coach.web            # и пройтись по чек-листу ниже
 ```

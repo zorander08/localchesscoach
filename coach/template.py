@@ -1052,6 +1052,295 @@ def _intent_sentence(facts: dict, lists: dict, kind: str, target: str):
     return "", False
 
 
+def _ref_sans(refutation: dict, limit: int = 4) -> list[str]:
+    """Чистые SAN из линии опровержения (без служебного «#»)."""
+    if not isinstance(refutation, dict):
+        return []
+    line = refutation.get("line") or []
+    out: list[str] = []
+    for item in line[:limit]:
+        if not isinstance(item, dict):
+            continue
+        san = str(item.get("san") or "").strip()
+        if san and san != "#":
+            out.append(san)
+    return out
+
+
+def _material_word(value) -> str:
+    """Материал числом — по-человечески: ферзя, ладью, фигуру, две пешки, пешку."""
+    try:
+        v = abs(float(value))
+    except (TypeError, ValueError):
+        return "материал"
+    if v >= 8:
+        return "ферзя"
+    if v >= 5:
+        return "ладью"
+    if v >= 3:
+        return "фигуру"
+    if v >= 1.5:
+        return "две пешки"
+    return "пешку"
+
+
+def _best_move_phrase(best: dict) -> str:
+    """Коротко объясняет смысл лучшего хода по тегам его первого полухода."""
+    if not isinstance(best, dict):
+        return ""
+    entries = best.get("line_annotated") or []
+    item = None
+    if isinstance(entries, list):
+        best_san = str(best.get("san") or "").strip()
+        for e in entries:
+            if isinstance(e, dict) and str(e.get("san") or "").strip() == best_san:
+                item = e
+                break
+        if item is None and entries and isinstance(entries[0], dict):
+            item = entries[0]
+    if not item:
+        return ""
+    tags = [str(t) for t in (item.get("tags") or []) if t]
+    for tag in tags:
+        if tag == "мат":
+            return "это мат"
+    for tag in tags:
+        if tag == "шах":
+            return "это шах"
+        if tag == "рокировка":
+            return "рокировка"
+        if tag == "нападает на" or tag.startswith("нападает на "):
+            return tag.replace("нападает на", "ты нападаешь на", 1)
+        if tag.startswith("выигрывает "):
+            return "ты " + tag.replace("выигрывает", "выигрываешь", 1)
+        if tag.startswith("жертвует "):
+            return "ты " + tag.replace("жертвует", "жертвуешь", 1)
+        if tag.startswith("вилка на ") or tag.startswith("размен на "):
+            return tag
+    return ""
+
+
+def _best_move_sentence(facts: dict, seed_text: str, miss: bool = False) -> str:
+    """«Лучше было g6 — ты нападаешь на ферзя h5.» или короткое «Лучше было g6.»"""
+    best = facts.get("best") or {}
+    if not isinstance(best, dict):
+        return ""
+    san = str(best.get("san") or "").strip()
+    if not san:
+        return ""
+    played = facts.get("played") or {}
+    if san == str(played.get("san") or "").strip():
+        return ""
+    phrase = _best_move_phrase(best)
+    if miss:
+        if phrase:
+            pool = [
+                f"Здесь сильнее было {san} — {phrase}.",
+                f"Ты не заметил сильный ход {san}: {phrase}.",
+                f"Можно было сыграть {san} — {phrase}.",
+            ]
+        else:
+            pool = [
+                f"Здесь сильнее было {san}.",
+                f"Ты не заметил сильный ход {san}.",
+                f"Можно было сыграть {san}.",
+            ]
+    else:
+        if phrase:
+            pool = [
+                f"Лучше было {san} — {phrase}.",
+                f"Сильнее было {san} — {phrase}.",
+                f"Движок советует {san} — {phrase}.",
+            ]
+        else:
+            pool = [
+                f"Лучше было {san}.",
+                f"Сильнее было {san}.",
+                f"По движку лучше {san}.",
+            ]
+    return _pick_by_seed(pool, seed_text + "|best")
+
+
+def _factor_sentence(bad: dict) -> str:
+    """Человеческая фраза про ухудшившийся показатель позиции."""
+    factor = str(bad.get("factor") or "")
+    mapping = {
+        "контроль центра": "Ты уступил сопернику центр.",
+        "развитие фигур": "Ты задержал развитие фигур.",
+        "активность фигур": "Твои фигуры стали менее активными.",
+        "пешечное прикрытие короля": "Ты ослабил пешечное прикрытие короля.",
+        "открытые линии у короля": "У твоего короля открылись линии.",
+        "пространство": "Ты отдал сопернику пространство.",
+        "слабые поля": "У тебя появились слабые поля.",
+        "застрявшие фигуры": "Фигура застряла без хороших полей отхода.",
+        "сдвоенные пешки": "У тебя сдвоились пешки.",
+        "изолированные пешки": "У тебя появились изолированные пешки.",
+        "плохие слоны": "Твой слон стал плохим.",
+        "давление на короля": "Соперник усилил давление на твоего короля.",
+        "открытые линии": "У твоих ладей стало меньше открытых линий.",
+        "пара слонов": "Ты лишился пары слонов.",
+        "проходные пешки": "У тебя стало меньше проходных пешек.",
+        "продвинутые проходные пешки": "Продвинутых проходных пешек стало меньше.",
+    }
+    if factor in mapping:
+        return mapping[factor]
+    return f"Позиция стала хуже: {factor}." if factor else "Позиция стала хуже."
+
+
+def _why_bad(facts: dict, lists: dict, seed_text: str) -> str:
+    """Одно конкретное предложение: что именно испортил ход."""
+    played = facts.get("played") or {}
+    dest = _played_dest(facts)
+    ref = facts.get("refutation") or {}
+    if not isinstance(ref, dict):
+        ref = {}
+    line = [
+        x
+        for x in (ref.get("line") or [])
+        if isinstance(x, dict) and str(x.get("san") or "").strip() not in ("", "#")
+    ]
+    first = line[0] if line else {}
+    first_san = str(first.get("san") or "").strip()
+    tags = [str(t) for t in (first.get("tags") or []) if t]
+
+    mate_n = ref.get("mate_for_opponent_in")
+    try:
+        mate_n = int(mate_n) if mate_n is not None else 0
+    except (TypeError, ValueError):
+        mate_n = 0
+    if "мат" in tags or mate_n == 1 or first_san.endswith("#"):
+        if first_san:
+            return f"Соперник сразу ставит мат: {first_san}."
+        return "Соперник сразу ставит мат."
+    if mate_n > 1:
+        sans = " ".join(_ref_sans(ref, 4))
+        if sans:
+            return f"Соперник форсирует мат в {mate_n}: {sans}."
+        return f"Соперник форсирует мат в {mate_n}."
+
+    cap_word = ""
+    for t in tags:
+        if t.startswith("выигрывает "):
+            cap_word = t[len("выигрывает ") :].strip()
+            break
+    if cap_word and first_san:
+        return f"Соперник выигрывает {cap_word} ходом {first_san}."
+
+    loose = lists.get("loose") or []
+    if loose:
+        entry = loose[0]
+        if isinstance(entry, dict):
+            sq = entry.get("square") or dest
+            piece = str(entry.get("piece") or "фигура")
+            gain = _gain(entry)
+            defended = bool(entry.get("defended"))
+            loc = f" на {sq}" if sq else ""
+            if gain:
+                if defended:
+                    return (
+                        f"{_cap(piece)}{loc} под ударом: соперник выигрывает "
+                        f"{_material_word(gain)}."
+                    )
+                return (
+                    f"{_cap(piece)}{loc} без защиты — соперник забирает "
+                    f"{_material_word(gain)}."
+                )
+            if defended:
+                return f"{_cap(piece)}{loc} под ударом."
+            return f"{_cap(piece)}{loc} без защиты."
+
+    trapped = lists.get("trapped") or []
+    if trapped:
+        entry = trapped[0]
+        if isinstance(entry, dict):
+            sq = entry.get("square") or dest
+            piece = str(entry.get("piece") or "фигура")
+            loc = f" на {sq}" if sq else ""
+            tail = _trapped_tail(entry)
+            if tail:
+                return f"{_cap(piece)}{loc} в ловушке: {tail}."
+            return f"{_cap(piece)}{loc} в ловушке."
+
+    pins = lists.get("pins") or []
+    if pins:
+        pin = pins[0]
+        sq_pin = ""
+        pin_text = ""
+        if isinstance(pin, dict):
+            sq_pin = str(pin.get("square") or "").strip()
+            pin_text = str(pin.get("piece") or pin.get("target") or "").strip()
+        else:
+            pin_text = str(pin or "").strip()
+            m = re.search(r"\b([a-h][1-8])\b", pin_text)
+            if m:
+                sq_pin = m.group(1)
+        if sq_pin:
+            return f"Твоя фигура на {sq_pin} связана."
+        if pin_text:
+            return f"Фигура {pin_text} связана."
+
+    over = lists.get("overloaded") or []
+    if over:
+        o = over[0]
+        if isinstance(o, dict):
+            targets_raw = o.get("targets") or []
+            if isinstance(targets_raw, str):
+                targets_raw = [targets_raw]
+            targets = ", ".join(str(t) for t in targets_raw if t)
+            piece = _cap(str(o.get("piece") or "фигура"))
+            sq = str(o.get("square") or "").strip()
+            loc = f" на {sq}" if sq else ""
+            if targets:
+                return (
+                    f"{piece}{loc} в одиночку держит {targets} — "
+                    "соперник может этим воспользоваться."
+                )
+            return f"{piece}{loc} не успевает защищать всё."
+
+    xrs = lists.get("xray") or []
+    xr = _match_xray(lists, dest) if xrs else None
+    if xr is None and xrs:
+        xr = xrs[0]
+    if isinstance(xr, dict):
+        attacker = str(xr.get("attacker") or "").strip()
+        through = str(xr.get("through") or "").strip()
+        target = str(xr.get("target") or "").strip()
+        if attacker and target:
+            if through:
+                return f"{_cap(attacker)} смотрит сквозь {through} на {target}."
+            return f"{_cap(attacker)} целится в {target}."
+
+    see = _played_see(facts, lists)
+    if see < 0 and dest:
+        return f"Взятие на {dest} невыгодно: ты теряешь {_material_word(see)}."
+
+    try:
+        swing = float(facts.get("material_swing") or 0)
+    except (TypeError, ValueError):
+        swing = 0.0
+    if swing <= -1:
+        return f"Ты отдал {_material_word(swing)}."
+
+    bad = _bad_change(facts.get("changes") or [])
+    if bad:
+        return _factor_sentence(bad)
+
+    king_info = lists.get("king") if isinstance(lists.get("king"), dict) else {}
+    changes = facts.get("changes") or []
+    king_matters = bool(king_info.get("back_rank")) or any(
+        isinstance(c, dict)
+        and c.get("factor") in ("открытые линии у короля", "пешечное прикрытие короля")
+        for c in changes
+    )
+    if king_matters:
+        king = _king_bits(facts, lists)
+        if isinstance(king, (list, tuple)):
+            king = "; ".join(str(x) for x in king if x)
+        if king:
+            return _cap(str(king)).rstrip(".") + "."
+    return ""
+
+
 def explain(
     facts: dict,
     recent=None,
@@ -1059,29 +1348,24 @@ def explain(
     tone: str = "normal",
     length: str = "normal",
 ) -> str:
-    """Разбор плохого хода тремя слоями в одну строку (без переводов строк):
+    """Короткий человеческий разбор плохого хода в одну строку:
 
-    что случилось (ход, вердикт, падение шансов) → твоя идея и почему она не
-    сработала → причинная цепочка из фактов (плюс помеченная линия движка) →
-    «Что надо было заметить: …; Как думать: …» с лучшим ходом в конце.
-    Всего не больше пяти предложений, обычно четыре. Хорошие ходы не
-    раздуваются: для них остаётся одна строка-вердикт, как раньше.
+    «Nf6 — зевок. Соперник сразу ставит мат: Qxf7#. Лучше было g6 — ход
+    нападает на ферзя h5.» Сначала вердикт, потом что конкретно случилось
+    (мат, потеря фигуры, связка, слабое поле…), затем лучший ход и его смысл.
+    Без канцелярских «Что надо было заметить» и стрелочных цепочек.
 
-    `length="short"` только убирает линию опровержения. `tone` пока не
-    меняет факты и оставлен для совместимости сигнатуры.
+    Для хороших ходов возвращает короткую похвалу (``praise``). ``length``
+    и ``tone`` оставлены для совместимости сигнатуры.
     """
     if not facts or not ((facts.get("played") or {}).get("san")):
         return ""
     played = facts.get("played") or {}
     san = played["san"]
     grade = played.get("grade", "")
-    grade_ru = GRADE_RU.get(grade, grade)
+    grade_ru = GRADE_RU.get(grade) or "ошибка"
     if grade in GOOD:
-        try:
-            ev = float(played.get("eval_after_pawns", 0))
-        except (TypeError, ValueError):
-            ev = 0.0
-        return f"{san} — {grade_ru}, позиция {ev:+.2f}."
+        return praise(facts, recent=recent, seed=seed, tone=tone, length=length)
 
     def pct(value) -> str:
         try:
@@ -1091,65 +1375,40 @@ def explain(
 
     seed_text = _seed_text(facts, seed, "explain")
     lists = _facts_lists(facts)
-    links, kind, target = _causal_chain(facts, lists)
-    bad = _bad_change(facts.get("changes", []))
-
-    head_pool = [
-        f"{san} — {grade_ru}: шансы на победу упали с {pct(played.get('winpct_before'))} "
-        f"до {pct(played.get('winpct_after'))}.",
-        f"После {san} ({grade_ru}) шансы на победу падают с {pct(played.get('winpct_before'))} "
-        f"до {pct(played.get('winpct_after'))}.",
-        f"{san} ({grade_ru}): твои шансы на победу падают с {pct(played.get('winpct_before'))} "
-        f"до {pct(played.get('winpct_after'))}.",
-        f"Шансы после {san} ({grade_ru}) падают с {pct(played.get('winpct_before'))} "
-        f"до {pct(played.get('winpct_after'))}.",
-    ]
-    parts = [_pick_variant(head_pool, seed_text + "|head", recent)]
-
-    intent, best_named = _intent_sentence(facts, lists, kind, target)
-    if intent:
-        parts.append(intent)
-
-    if links:
-        chain = " → ".join(links)
-    else:
-        chain = _motif_str(_tactics_view(facts))
-        if not chain and bad:
-            chain = (
-                f"твой ход ухудшил показатель «{bad['factor']}» "
-                f"({bad.get('before')} → {bad.get('after')})"
+    before_raw = played.get("winpct_before")
+    after_raw = played.get("winpct_after")
+    has_pct = before_raw is not None and after_raw is not None
+    before = pct(before_raw)
+    after = pct(after_raw)
+    if grade == "miss":
+        head_pool = [f"{san} — {grade_ru}."]
+        if has_pct:
+            head_pool.append(
+                f"{san} ({grade_ru}): шансы на победу упали с {before} до {after}."
             )
-    if chain:
-        connector = _pick_by_seed(
-            ["Причина:", "Почему это плохо:", "Дело вот в чём:"], seed_text + "|why"
-        )
-        why = f"{connector} {chain}"
-        if length != "short":
-            ref_line = _line_str(facts.get("refutation") or {})
-            if ref_line:
-                ref_conn = _pick_by_seed(
-                    ["в линии движка", "как это выглядит в игре", "по линии движка"],
-                    seed_text + "|ref",
-                )
-                why += f"; {ref_conn}: {ref_line}"
-        parts.append(why + ".")
-
-    notice, think, principle_fallback = _notice_think(facts, lists, kind, target, seed_text)
-    if notice and chain and _same_idea(notice, chain):
-        notice = principle_fallback
-    principle = f"Что надо было заметить: {notice}; Как думать: {think}"
-    best_san = (facts.get("best") or {}).get("san", "")
-    if best_san and not best_named:
-        ending = _pick_by_seed(
-            [
-                f"сильнее было {best_san}",
-                f"лучший вариант по движку — {best_san}",
-                f"движок сильнее оценивает {best_san}",
-            ],
-            seed_text + "|end",
-        )
-        principle += f"; {ending}"
-    parts.append(principle + ".")
+        head_pool.append(f"Здесь {san} — {grade_ru}.")
+        if has_pct:
+            head_pool.append(
+                f"Здесь {san} — {grade_ru}: шансы на победу упали с {before} до {after}."
+            )
+    else:
+        head_pool = [f"{san} — {grade_ru}."]
+        if has_pct:
+            head_pool.append(
+                f"{san} ({grade_ru}): шансы на победу упали с {before} до {after}."
+            )
+        head_pool.append(f"После {san} — {grade_ru}.")
+        if has_pct:
+            head_pool.append(
+                f"После {san} шансы на победу упали с {before} до {after} — это {grade_ru}."
+            )
+    parts = [_pick_variant(head_pool, seed_text + "|head", recent)]
+    why = _why_bad(facts, lists, seed_text)
+    if why:
+        parts.append(why)
+    best = _best_move_sentence(facts, seed_text, miss=(grade == "miss"))
+    if best:
+        parts.append(best)
     return " ".join(parts).replace("\n", " ")
 
 
@@ -1160,99 +1419,112 @@ def praise(
     tone: str = "normal",
     length: str = "normal",
 ) -> str:
-    """Похвала хорошему ходу. Без seed/recent — прежний текст; с ними зачин
-    выбирается из пула, факты (материал, вскрытия, угрозы) те же."""
+    """Короткая похвала хорошему ходу: вердикт и один конкретный плюс.
+
+    Без шума вроде «рентгена» и открытых линий у короля соперника: только
+    мат, выигранный материал, вскрытое нападение, созданная угроза или
+    проходная пешка. Без seed/recent — первый (нейтральный) вариант.
+    """
     if not facts or not ((facts.get("played") or {}).get("san")):
         return ""
     played = facts["played"]
-    tac = _tactics_view(facts)
+    san = played["san"]
+    grade = played.get("grade", "")
+    if grade in ("inaccuracy", "mistake", "blunder", "miss"):
+        return ""
+    grade_ru = GRADE_RU.get(grade) or "хороший ход"
     vary = seed is not None or recent is not None
     seed_text = _seed_text(facts, seed, "praise")
-    if played.get("grade") == "book":
+    if grade == "book":
         op = facts.get("opening") or {}
-        name, eco = op.get("name", ""), op.get("eco", "")
-        if not vary:
-            return f"{played['san']} — теория: {name} ({eco})."
-        pool = [
-            f"{played['san']} — теория: {name} ({eco}).",
-            f"По теории {played['san']}: {name} ({eco}).",
-            f"{played['san']} ({eco}) — теория, {name}.",
-        ]
-        return _pick_variant(pool, seed_text + "|book", recent)
-    grade_ru = GRADE_RU.get(played.get("grade", ""), played.get("grade", ""))
-    text = f"{played['san']} — {grade_ru}."
-    if played.get("grade") == "brilliant":
-        text = (
-            f"{played['san']} — {GRADE_RU['brilliant']}: "
-            f"ты отдал материал, и позиция это оправдывает."
-        )
-        if vary:
+        if not isinstance(op, dict):
+            op = {}
+        name = str(op.get("name") or "").strip()
+        eco = str(op.get("eco") or "").strip()
+        if name and eco:
             pool = [
-                text,
-                f"{played['san']} ({grade_ru}): ты пожертвовал материалом, и позиция это оправдывает.",
-                f"{grade_ru.capitalize()}: {played['san']} — ты отдал материал, и позиция это оправдывает.",
+                f"{san} — теория: {name} ({eco}).",
+                f"По теории {san}: {name} ({eco}).",
+                f"{san} ({eco}) — теория, {name}.",
             ]
-            text = _pick_variant(pool, seed_text + "|brilliant", recent)
-    elif vary:
+        elif name:
+            pool = [f"{san} — теория: {name}.", f"По теории {san}: {name}."]
+        elif eco:
+            pool = [f"{san} — теория ({eco}).", f"{san} ({eco}) — теория."]
+        else:
+            pool = [f"{san} — теория."]
+        return _pick_variant(pool, seed_text + "|book", recent) if vary else pool[0]
+    if grade == "brilliant":
         pool = [
-            text,
-            f"{played['san']} ({grade_ru}) — так держать.",
-            f"Хорошо сыграно: {played['san']} — {grade_ru}.",
-            f"{grade_ru.capitalize()}: {played['san']}.",
+            f"{san} — блестящий ход: ты отдаёшь материал, но позиция того стоит.",
+            f"{san} — блестящий ход! Жертва материала оправдана позицией.",
+            f"Блестящий ход {san}: ты жертвуешь материал, но позиция того стоит.",
         ]
-        text = _pick_variant(pool, seed_text + "|good", recent)
+    elif grade == "great":
+        pool = [
+            f"{san} — единственный сильный ход.",
+            f"Единственный сильный ход: {san}.",
+            f"Сильный ход здесь один: {san}.",
+        ]
+    else:
+        pool = [
+            f"{san} — {grade_ru}.",
+            f"{grade_ru.capitalize()}: {san}.",
+            f"Хорошо сыграно: {san}.",
+        ]
+    head = _pick_variant(pool, seed_text + "|good", recent) if vary else pool[0]
+    parts = [head]
 
-    bits: list[str] = []
-    swing = facts.get("material_swing") or 0
-    if swing >= 1:
-        bits.append(f"ты выиграл {swing:.1f} материала")
-    elif swing <= -1 and played["grade"] != "brilliant":
-        bits.append(f"ты отдал {abs(swing):.1f} материала")
-    if facts.get("refutation", {}).get("mate_for_opponent_in"):
-        bits.append("у соперника нет защиты от мата")
-    disc = tac.get("discovered") or []
-    if disc:
-        bits.append(f"вскрытое нападение на {', '.join(disc[0]['targets'])}")
-    created = tac.get("threats_created") or []
-    if created:
-        t = created[0]
-        bits.append(f"под ударом {t['piece']} соперника на {t['square']}")
-    xray = tac.get("xray") or []
-    if xray:
-        bits.append(f"рентген на {xray[0]['target']}")
-    over = tac.get("overloaded") or []
-    if over:
-        bits.append(f"{over[0]['piece']} на {over[0]['square']} держит сразу {len(over[0]['targets'])} цели")
-
-    passed = tac.get("passed_pawns_advanced") or tac.get("passed_advanced") or []
-    if passed:
-        p = passed[0]
-        if isinstance(p, dict):
-            bits.append(f"у тебя проходная пешка на {p['square']} уже на {p['rank']}-й горизонтали")
+    bit = ""
+    if str(san).endswith("#"):
+        bit = "это мат"
+    elif grade != "brilliant":
+        ep = re.search(r"=([QRBN])", str(san))
+        if ep:
+            names = {"Q": "ферзя", "R": "ладью", "B": "слона", "N": "коня"}
+            bit = f"ты превращаешь пешку в {names[ep.group(1)]}"
         else:
-            bits.append(f"у тебя проходная пешка на {p}")
-    rooks = tac.get("rook_open_files") or []
-    if rooks:
-        if len(rooks) == 1:
-            bits.append(f"твоя ладья на {rooks[0]} не заперта своими пешками")
-        else:
-            bits.append(f"твои ладьи на {', '.join(rooks[:2])} не заперты своими пешками")
-    if tac.get("bishop_pair"):
-        bits.append("у тебя пара слонов")
-    for c in facts.get("changes", []) or []:
-        if c.get("factor") == "пространство" and c.get("delta", 0) > 0:
-            bits.append(f"ты увеличил пространство ({c['before']} → {c['after']})")
-            break
-
-    opp = tac.get("opp_king") or {}
-    if opp.get("back_rank"):
-        bits.append("король соперника заперт на последней горизонтали")
-    elif opp.get("open_files"):
-        bits.append("у короля соперника открыты линии " + ", ".join(opp["open_files"]))
-
-    if bits:
-        limit = 1 if length == "short" else 2
-        text += " " + "; ".join(bits[:limit]) + "."
+            try:
+                swing = float(facts.get("material_swing") or 0)
+            except (TypeError, ValueError):
+                swing = 0.0
+            if swing >= 1:
+                bit = f"ты выигрываешь {_material_word(swing)}"
+    tac = _tactics_view(facts)
+    if not bit:
+        disc = tac.get("discovered") or []
+        if disc and isinstance(disc[0], dict):
+            targets_raw = disc[0].get("targets") or []
+            if isinstance(targets_raw, str):
+                targets_raw = [targets_raw]
+            targets = [str(x) for x in targets_raw if x]
+            if targets:
+                bit = f"вскрытое нападение: под ударом {', '.join(targets)}"
+    if not bit:
+        created = tac.get("threats_created") or []
+        if created and isinstance(created[0], dict):
+            t = created[0]
+            piece = str(t.get("piece") or "фигура")
+            square = str(t.get("square") or "")
+            if square:
+                bit = f"создаёшь угрозу: {piece} на {square} под ударом"
+    if not bit:
+        passed = tac.get("passed_pawns_advanced") or tac.get("passed_advanced") or []
+        square = ""
+        if isinstance(passed, dict):
+            square = str(passed.get("square") or "").strip()
+        elif isinstance(passed, (list, tuple)) and passed:
+            p = passed[0]
+            if isinstance(p, dict):
+                square = str(p.get("square") or "").strip()
+            else:
+                square = str(p or "").strip()
+        elif isinstance(passed, str):
+            square = passed.strip()
+        if square:
+            bit = f"твоя проходная пешка уже на {square}"
+    if bit:
+        parts.append(_cap(bit) + ".")
     if facts.get("opening_left"):
-        text += " Это был последний теоретический ход — дальше играешь сам."
-    return text
+        parts.append("Ты вышел из теории — дальше играешь сам.")
+    return " ".join(parts).replace("\n", " ")

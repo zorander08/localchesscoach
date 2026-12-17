@@ -340,6 +340,12 @@ class Coach:
                 cur.push(m)
             best_san = best_pv_sans[0]
 
+        # Теги лучшей линии: чем именно хорош лучший ход (нападает на ..., шах,
+        # мат, вилка). Нужны для человеческого «а надо было вот так».
+        best_line_note = (
+            F.annotate_pv(board, best.pv[:3], limit=3) if best and best.pv else []
+        )
+
         refut = {"line": [], "eval_pawns": None, "first_uci": None}
         if a_after and a_after.best:
             refut["line"] = F.annotate_pv(after, a_after.best.pv, limit=5)
@@ -360,6 +366,7 @@ class Coach:
             "xray": F.xray_attacks(after, mover)[:2],
             "discovered": F.discovered_attack(board, after, mover)[:2],
             "trapped_pieces": F.trapped_pieces(after, mover)[:2],
+            "passed_pawns_advanced": F.passed_pawns_advanced(after, mover)[:2],
             "king": F.king_safety(after, mover),
             "opp_king": F.king_safety(after, not mover),
             "king_attackers": F.king_attackers(after, mover),
@@ -398,7 +405,12 @@ class Coach:
                 "to_square": chess.square_name(move.to_square),
                 "uci": move.uci(),
             },
-            "best": {"san": best_san, "line": best_pv_sans, "uci": best_uci},
+            "best": {
+                "san": best_san,
+                "line": best_pv_sans,
+                "uci": best_uci,
+                "line_annotated": best_line_note,
+            },
             "refutation": refut,
             "tactics": tactics,
             "changes": changes,
